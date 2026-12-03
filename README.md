@@ -25,7 +25,7 @@ Programmet är inte notariserat hos Apple. Första gången du öppnar det säger
 Det går också att köra `xattr -dr com.apple.quarantine "/Applications/Noixerus E-post.app"` i Terminal.
 
 ### Android
-APK-filen byggs automatiskt av GitHub Actions (se *Bygga* nedan). Hämta `Noixerus-E-post-0.1-Android.apk` från körningens **Artifacts**, öppna den på telefonen och tillåt installation från okända källor.
+APK-filen byggs automatiskt av GitHub Actions vid varje ändring i repot och läggs upp under **Releases → senaste** (samma upplägg som Filter). Ladda ner `Noixerus-E-post-Android.apk` på telefonen, öppna den och tillåt installation från okända källor. APK:n är signerad med en egen nyckel som följer med projektet, så nya versioner installeras ovanpå den gamla och konton och inställningar finns kvar.
 
 ## Lägga till konton
 

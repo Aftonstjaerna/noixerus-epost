@@ -7,6 +7,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -71,10 +74,31 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-      - run: mv android/app/build/outputs/apk/debug/app-debug.apk "Noixerus-E-post-0.1-Android.apk"
+          ./gradlew assembleRelease --no-daemon
+      - run: mv android/app/build/outputs/apk/release/app-release.apk "Noixerus-E-post-Android.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: Noixerus-E-post-Android
-          path: Noixerus-E-post-0.1-Android.apk
+          path: Noixerus-E-post-Android.apk
           if-no-files-found: error
+
+  # Lägger alla färdiga filer som en release med namnet "senaste" (precis som Filter).
+  release:
+    needs: [windows, mac, android]
+    if: always() && needs.android.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: filer, merge-multiple: true }
+      - name: Publicera som release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la filer
+          gh release delete senaste --yes --cleanup-tag || true
+          gh release create senaste filer/* \
+            --title "Noixerus E-post – senaste versionen" \
+            --notes "Byggd $(date -u +'%Y-%m-%d %H:%M') UTC från version $(node -p "require('./package.json').version").
+          Android: ladda ner Noixerus-E-post-Android.apk och öppna den på telefonen.
+          Windows: Noixerus-E-post-*-win-x64.exe (installation). Mac: Noixerus-E-post-*-mac-arm64.dmg."

@@ -41,6 +41,7 @@ jobs:
   mac:
     needs: test
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -49,6 +50,14 @@ jobs:
       - run: node build.mjs --prod
       - run: npx electron-builder --mac dmg zip --arm64
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - name: Lägg till i releasen "senaste"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            gh release upload senaste release/*.dmg --clobber -R ${{ github.repository }} && break
+            sleep 60
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Noixerus-E-post-Mac
@@ -86,7 +95,7 @@ jobs:
 
   # Lägger alla färdiga filer som en release med namnet "senaste" (precis som Filter).
   release:
-    needs: [windows, mac, android]
+    needs: [windows, android]
     if: always() && needs.android.result == 'success'
     runs-on: ubuntu-latest
     steps:

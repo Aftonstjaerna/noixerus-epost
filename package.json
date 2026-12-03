@@ -1,0 +1,138 @@
+{
+  "name": "noixerus-epost",
+  "version": "0.1.0",
+  "description": "Noixerus E-post – e-postprogram för Windows, macOS och Android",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "test": "node test/engine.test.mjs && node test/sync-pop.test.mjs",
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "dist:win": "node build.mjs --prod && electron-builder --win",
+    "dist:mac": "node build.mjs --prod && electron-builder --mac",
+    "android": "node build.mjs --prod && npx cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "keywords": [],
+  "author": "Noixerus",
+  "license": "ISC",
+  "dependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/app": "^6.0.3",
+    "@capacitor/core": "^6.2.4",
+    "dompurify": "^3.5.1",
+    "jsqr": "^1.4.0",
+    "postal-mime": "^4.2.1",
+    "preact": "^11.2.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.4",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.28.2",
+    "fake-indexeddb": "^6.2.8",
+    "hoodiecrow-imap": "^3.3.1",
+    "playwright-core": "^1.65.2",
+    "resedit": "^2.0.3",
+    "smtp-server": "^3.21.9"
+  },
+  "type": "module",
+  "productName": "Noixerus E-post",
+  "build": {
+    "appId": "se.noixerus.epost",
+    "productName": "Noixerus E-post",
+    "copyright": "Noixerus",
+    "artifactName": "Noixerus-E-post-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json",
+      "!node_modules/**/*",
+      "!dist/*.map"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "executableName": "Noixerus E-post",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Noixerus E-post",
+      "installerLanguages": [
+        "sv_SE"
+      ],
+      "language": "1053"
+    },
+    "portable": {
+      "artifactName": "Noixerus-E-post-${version}-portabel.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "assets/icon-1024.png",
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSCameraUsageDescription": "Kameran används för att skanna QR-koden när du synkar konton.",
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLName": "E-post",
+            "CFBundleURLSchemes": [
+              "mailto"
+            ]
+          }
+        ],
+        "NSLocalNetworkUsageDescription": "Används för att synka konton med dina andra enheter på samma nätverk."
+      }
+    },
+    "dmg": {
+      "title": "Noixerus E-post ${version}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "assets/icon-1024.png",
+      "category": "Office"
+    },
+    "afterPack": "scripts/after-pack.cjs",
+    "publish": null
+  }
+}

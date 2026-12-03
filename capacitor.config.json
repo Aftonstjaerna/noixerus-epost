@@ -1,0 +1,12 @@
+{
+  "appId": "se.noixerus.epost",
+  "appName": "Noixerus E-post",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#f5f6f8"
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": false }
+  }
+}

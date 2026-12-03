@@ -1,0 +1,31 @@
+// Två instanser av appen synkar konton med varandra via kod
+import { _electron as electron } from 'playwright-core';
+import fs from 'node:fs';
+fs.rmSync('/tmp/noix-ud-b', { recursive: true, force: true });
+const A = await electron.launch({ args: ['.', '--no-sandbox', '--user-data-dir=/tmp/noix-ud'] });
+const wa = await A.firstWindow();
+await wa.waitForTimeout(1500);
+await wa.evaluate(() => { window.__noix.app.dialog = { type: 'sync' }; window.__noix.bump(); });
+await wa.click('text=Visa kod på den här enheten');
+await wa.waitForSelector('.code-big', { timeout: 10000 });
+const code = await wa.textContent('.code-big');
+console.log('Kod från A:', code);
+await wa.screenshot({ path: '/tmp/shots/11-synk.png' });
+
+const B = await electron.launch({ args: ['.', '--no-sandbox', '--user-data-dir=/tmp/noix-ud-b'] });
+const wb = await B.firstWindow();
+await wb.waitForSelector('text=Lägg till e-postkonto');
+await wb.click('text=Hämta konton från annan enhet');
+await wb.click('text=Anslut till en annan enhet');
+await wb.fill('input[placeholder^="XXXX"]', code.toLowerCase());
+await wb.click('button:has-text("Anslut och synka")');
+await wb.waitForSelector('text=Klart!', { timeout: 20000 });
+await wb.screenshot({ path: '/tmp/shots/12-synk-klar.png' });
+await wb.click('.dbody button.primary');
+await wb.waitForSelector('.mrow', { timeout: 20000 });
+await wb.waitForTimeout(1500);
+await wb.screenshot({ path: '/tmp/shots/13-b-efter-synk.png' });
+console.log('B har konton:', await wb.evaluate(() => JSON.parse(localStorage.getItem('noix.accounts.v1')).map((a) => a.email)));
+await wa.waitForTimeout(500);
+console.log('A-logg:', await wa.textContent('.logbox'));
+await A.close(); await B.close();

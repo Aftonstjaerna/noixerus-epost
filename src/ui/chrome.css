@@ -1,0 +1,209 @@
+/* ===== Ramfamiljer: ger varje tema sin tidstypiska känsla ===== */
+
+/* ---------- Windows 3.1 / 95 / 98 / Netscape ---------- */
+.chrome-win95, .chrome-win31, .chrome-netscape { --bev-out: inset -1px -1px var(--dk), inset 1px 1px var(--hi), inset -2px -2px var(--lo), inset 2px 2px var(--face); --bev-in: inset -1px -1px var(--hi), inset 1px 1px var(--lo), inset -2px -2px var(--face), inset 2px 2px var(--dk); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .titlebar { height: 22px; font-size: 12px; padding-left: 4px; margin: 3px 3px 0; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape).app-frame { box-shadow: var(--bev-out); padding: 0; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .titlebar .ttl { text-align: left; font-weight: 700; }
+:is(.chrome-win95, .chrome-netscape) .titlebar .wc { gap: 2px; padding: 2px 2px 2px 0; }
+:is(.chrome-win95, .chrome-netscape) .titlebar .wc button { width: 16px; height: 14px; background: var(--face); color: #000; box-shadow: var(--bev-out); border: 0; padding: 0; }
+:is(.chrome-win95, .chrome-netscape) .titlebar .wc button .ic { width: 10px; height: 10px; stroke-width: 3; }
+:is(.chrome-win95, .chrome-netscape) .titlebar .wc button.x { margin-left: 2px; }
+:is(.chrome-win95, .chrome-netscape) .titlebar .wc button:hover { background: var(--face); color: #000; }
+:is(.chrome-win95, .chrome-netscape) .titlebar .wc button:active { box-shadow: var(--bev-in); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .menubar { background: var(--face); margin: 0 3px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .menubar > div { border-radius: 0; padding: 2px 7px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar { margin: 0 3px; border: 0; box-shadow: inset 0 1px var(--hi), inset 0 -1px var(--lo); padding: 3px 4px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar .tbtn { border-radius: 0; border: 0; padding: 4px 6px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar .tbtn:hover:not(:disabled) { background: transparent; box-shadow: inset -1px -1px var(--lo), inset 1px 1px var(--hi); border: 0; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar .tbtn:active:not(:disabled) { box-shadow: inset 1px 1px var(--lo), inset -1px -1px var(--hi); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar .tsep { width: 2px; background: transparent; box-shadow: inset 1px 0 var(--lo), inset -1px 0 var(--hi); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar .search input,
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) input[type=text], :is(.chrome-win95, .chrome-win31, .chrome-netscape) input[type=number], :is(.chrome-win95, .chrome-win31, .chrome-netscape) input[type=password], :is(.chrome-win95, .chrome-win31, .chrome-netscape) select { border-radius: 0 !important; border: 0 !important; box-shadow: var(--bev-in) !important; background: #fff; color: #000; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .main { margin: 2px 3px 0; gap: 2px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .sidebar, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .listpane, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .readpane { box-shadow: var(--bev-in); border: 0; padding: 2px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .fitem { border-radius: 0; margin: 0 2px; min-height: 20px; padding-top: 1px; padding-bottom: 1px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .fitem.sel { outline: 1px dotted #fff; outline-offset: -1px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .sidebar .sect { color: var(--side-fg); text-transform: none; letter-spacing: 0; font-size: 1em; padding: 6px 8px 2px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .colhead { background: var(--face); border: 0; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .colhead > div { box-shadow: var(--bev-out); border: 0; padding: 3px 6px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .colhead > div:active { box-shadow: var(--bev-in); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .mrow { border-bottom: 0; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .list-head { background: var(--face); min-height: 0; padding: 3px 6px; border-bottom: 0; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .msg-head, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .msg-actions { background: var(--face); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .msg-head .subj { font-size: 1.1em; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .statusbar { margin: 2px 3px 3px; border: 0; background: var(--face); gap: 3px; padding: 0; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .statusbar > span { box-shadow: inset -1px -1px var(--hi), inset 1px 1px var(--lo); padding: 1px 6px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .statusbar > span:first-child { flex: 1; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .btn, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .att, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .banner button, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .msg-actions button, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .composer .cbar button, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .buttonpanel button, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .list-foot button { border-radius: 0; border: 0; background: var(--face); color: #000; box-shadow: var(--bev-out); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .btn:active, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .msg-actions button:active { box-shadow: var(--bev-in); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .btn.primary { outline: 1px solid #000; outline-offset: -1px; font-weight: 400; background: var(--face); color: #000; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .dialog { border-radius: 0; border: 0; box-shadow: var(--bev-out), 4px 4px 0 rgba(0,0,0,.4); background: var(--face); padding: 3px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .dialog .dhead { background: var(--title); color: var(--title-fg); padding: 2px 4px; border: 0; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .dialog .dhead h2 { font-size: 12px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .dialog .dhead .iconbtn { background: var(--face); color: #000; box-shadow: var(--bev-out); border-radius: 0; padding: 0; width: 16px; height: 14px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .dialog .dfoot { background: var(--face); border: 0; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .dropdown { border-radius: 0; border: 0; box-shadow: var(--bev-out), 2px 2px 0 rgba(0,0,0,.4); padding: 3px; background: var(--face); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .dropdown .mi { border-radius: 0; padding: 3px 20px 3px 6px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .dropdown .sep { background: var(--lo); box-shadow: 0 1px var(--hi); margin: 3px 2px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) ::-webkit-scrollbar { width: 16px; height: 16px; background: repeating-conic-gradient(var(--face) 0 25%, #fff 0 50%) 0 0/2px 2px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) ::-webkit-scrollbar-thumb { background: var(--face); border: 0; border-radius: 0; box-shadow: var(--bev-out); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) ::-webkit-scrollbar-button:single-button { background: var(--face); box-shadow: var(--bev-out); height: 16px; width: 16px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .switch span { border-radius: 0; box-shadow: var(--bev-in); background: #fff; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .switch span::after { border-radius: 0; background: var(--face); box-shadow: var(--bev-out); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .switch input:checked + span { background: var(--accent); }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .iwin { background: var(--face); box-shadow: var(--bev-out); border: 0; padding: 3px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .iwin .ibody { box-shadow: var(--bev-in); padding: 2px; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .settings nav, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .card, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .theme-card { border-radius: 0; }
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .mdi { box-shadow: var(--bev-in); margin: 2px 3px 0; }
+
+/* Windows 3.1: platta svartkantade fönster */
+.chrome-win31 .titlebar { background: var(--title); border: 1px solid #000; margin: 2px; height: 20px; justify-content: center; }
+.chrome-win31 .titlebar .ttl { text-align: center; }
+.chrome-win31 .titlebar .wc button { width: 18px; height: 18px; background: var(--face); color: #000; border: 1px solid #000; box-shadow: inset -1px -1px var(--lo), inset 1px 1px #fff; }
+.chrome-win31 .titlebar .wc button:hover { background: var(--face); color: #000; }
+.chrome-win31 .titlebar .wc { gap: 0; }
+.chrome-win31 .iwin { border: 1px solid #000; box-shadow: none; padding: 3px; background: var(--face); }
+.chrome-win31 .iwin .ititle { background: #fff; color: #000; justify-content: center; border: 1px solid #000; }
+.chrome-win31 .iwin.active .ititle { background: var(--title); color: #fff; }
+.chrome-win31 .fitem.sel { outline: none; }
+
+/* Netscape: grönaktiga knappar */
+.chrome-netscape .toolbar .tbtn .ic { color: #1c5e1c; }
+
+/* ---------- Windows XP ---------- */
+.chrome-winxp .titlebar { height: 30px; border-radius: 8px 8px 0 0; font-family: "Trebuchet MS", Tahoma, sans-serif; font-size: 13px; text-shadow: 1px 1px #0f1089; padding-left: 8px; }
+.chrome-winxp .titlebar .ttl { text-align: left; font-weight: 700; }
+.chrome-winxp .titlebar .wc { gap: 2px; padding: 4px 5px 4px 0; }
+.chrome-winxp .titlebar .wc button { width: 22px; height: 22px; border-radius: 3px; border: 1px solid #fff; background: radial-gradient(circle at 30% 30%, #6aa0ff, #1f56e0); color: #fff; }
+.chrome-winxp .titlebar .wc button .ic { width: 12px; height: 12px; stroke-width: 3; }
+.chrome-winxp .titlebar .wc button.x { background: radial-gradient(circle at 30% 30%, #f29a7c, #d6421c); }
+.chrome-winxp .titlebar .wc button:hover { filter: brightness(1.15); background: radial-gradient(circle at 30% 30%, #8ab6ff, #2d65ee); }
+.chrome-winxp .titlebar .wc button.x:hover { background: radial-gradient(circle at 30% 30%, #f7b29a, #e5532d); }
+.chrome-winxp.app-frame { border: 3px solid #0831d9; border-top: 0; }
+.chrome-winxp .toolbar .tbtn { border-radius: 3px; }
+.chrome-winxp .toolbar .tbtn:hover:not(:disabled) { background: linear-gradient(#fff, #e3e3db); border-color: #c3c2b5; }
+.chrome-winxp .btn { border-radius: 3px; border-color: #003c74; background: linear-gradient(#ffffff, #ece9d8 85%, #d8d2bd); }
+.chrome-winxp .btn:hover { box-shadow: inset 0 0 0 2px #f8b636; }
+.chrome-winxp .colhead > div { border-right: 1px solid #c7c5b2; }
+.chrome-winxp .colhead { border-bottom: 3px solid #e2decd; }
+.chrome-winxp .sidebar .sect { text-transform: none; font-size: .95em; color: #215dc6; letter-spacing: 0; }
+.chrome-winxp .dialog { border-radius: 8px 8px 0 0; border: 3px solid #0831d9; }
+.chrome-winxp .dialog .dhead { background: var(--title); color: #fff; font-family: "Trebuchet MS", Tahoma, sans-serif; }
+.chrome-winxp .iwin .ititle { background: linear-gradient(#7a96df, #6e8ad6); border-radius: 6px 6px 0 0; height: 24px; }
+.chrome-winxp .iwin.active .ititle { background: var(--title); }
+.chrome-winxp .iwin { border: 2px solid #0831d9; border-radius: 6px 6px 0 0; }
+.chrome-winxp .iwin .ititle button { border-radius: 3px; border: 1px solid #fff; background: #3c78ef; color: #fff; }
+.chrome-winxp .iwin .ititle button:last-child { background: #d6421c; }
+
+/* ---------- Windows 7 / Pegasus 4.8 / Thunderbird 3 ---------- */
+.chrome-win7 .titlebar { height: 30px; }
+.chrome-win7 .titlebar .wc button { width: 34px; height: 20px; margin-top: -8px; border: 1px solid rgba(0,0,0,.35); border-top: 0; background: linear-gradient(rgba(255,255,255,.6), rgba(255,255,255,.15)); }
+.chrome-win7 .titlebar .wc button:first-child { border-radius: 0 0 0 5px; }
+.chrome-win7 .titlebar .wc button.x { width: 46px; border-radius: 0 0 5px 0; background: linear-gradient(#e8a493, #c74a33); color: #fff; }
+.chrome-win7 .titlebar .wc { align-items: flex-start; padding-right: 6px; }
+.chrome-win7.app-frame { border: 6px solid; border-image: linear-gradient(var(--title-in), var(--title-in)) 1; border-top: 0; }
+.chrome-win7 .toolbar .tbtn:hover:not(:disabled) { background: linear-gradient(#fafdff, #e3f0fc); border-color: #a7cdf0; }
+.chrome-win7 .mrow.sel { background: linear-gradient(#f2f8fd, #dbebfb); }
+.chrome-win7 .vlist:focus .mrow.sel { background: linear-gradient(#e2f0fd, #c4e0fc); color: #000; outline: 1px solid #7da2ce; outline-offset: -1px; }
+.chrome-win7 .fitem.sel { background: linear-gradient(#ebf4fd, #cfe5fa); outline: 1px solid #84acdd; outline-offset: -1px; }
+
+/* ---------- Office 2007 / 2010 ---------- */
+.chrome-office2007 .titlebar { height: 30px; font-family: "Segoe UI", sans-serif; }
+.chrome-office2007 .titlebar .ttl { font-weight: 400; }
+.chrome-office2007 .toolbar { border-bottom: 1px solid #8db2e3; }
+.chrome-office2007 .toolbar .tbtn:hover:not(:disabled) { background: linear-gradient(#fffbe6, #ffe8a6 40%, #ffd76d 41%, #ffe9a8); border-color: #dbce99; }
+.chrome-office2007 .fitem.sel { border: 1px solid #c2a25c; }
+.chrome-office2007 .vlist:focus .mrow.sel { color: #000; }
+.chrome-office2007 .colhead > div { border-right-color: #c5d2e3; }
+.chrome-office2007 .btn { border-radius: 3px; background: linear-gradient(#f3f8fe, #d7e6f9); border-color: #8db2e3; }
+.chrome-office2010 .toolbar .tbtn:hover:not(:disabled) { background: linear-gradient(#fef8e3, #fde69c); border-color: #e5c365; }
+.chrome-office2010 .fitem.sel { border: 1px solid #e3bd5a; }
+.chrome-office2010 .vlist:focus .mrow.sel { color: #000; }
+
+/* ---------- Windows 10/11 platt ---------- */
+.chrome-flat .titlebar { height: 32px; }
+.chrome-flat .titlebar .ttl { font-weight: 400; text-align: left; }
+.chrome-flat .toolbar .tbtn { border-radius: 4px; }
+.chrome-flat .vlist:focus .mrow.sel { color: var(--sel-fg); }
+.chrome-flat .mrow.sel::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+
+/* ---------- Mac ---------- */
+.chrome-macmodern .titlebar, .chrome-yosemite .titlebar, .chrome-aqua .titlebar, .chrome-metal .titlebar { padding-left: 12px; height: 38px; }
+.chrome-macmodern .titlebar .ttl { font-weight: 600; font-size: 13px; }
+.chrome-macmodern .sidebar { backdrop-filter: blur(30px); padding-top: 8px; }
+.chrome-macmodern .sidebar .sect { text-transform: none; letter-spacing: 0; font-size: .82em; font-weight: 600; }
+.chrome-macmodern .fitem { border-radius: 6px; }
+.chrome-macmodern .mrow { border-bottom: 0; }
+.chrome-macmodern.list-cards .mrow { border-radius: 8px; margin: 0 6px; left: 0; right: 0; }
+.chrome-macmodern .mrow::after { content: ''; position: absolute; left: 54px; right: 10px; bottom: 0; height: 1px; background: color-mix(in srgb, var(--border) 80%, transparent); }
+.chrome-macmodern .mrow.sel::after { display: none; }
+.chrome-macmodern .listpane, .chrome-macmodern .sidebar { border-right-color: color-mix(in srgb, var(--border) 70%, transparent); }
+.chrome-macmodern .toolbar { border-bottom: 0; }
+.chrome-macmodern .toolbar .search input { border-radius: 7px; background: color-mix(in srgb, var(--fg) 6%, transparent); border-color: transparent; }
+
+.chrome-yosemite .titlebar .ttl { font-weight: 400; font-family: "Helvetica Neue", Helvetica, sans-serif; }
+.chrome-yosemite .toolbar .tbtn { border: 1px solid #c3c3c3; background: linear-gradient(#ffffff, #f1f1f1); border-radius: 4px; padding: 3px 9px; margin-right: 2px; }
+.chrome-yosemite .sidebar { background: rgba(230,233,237,.9); }
+
+.chrome-aqua .titlebar .ttl, .chrome-metal .titlebar .ttl { font-weight: 400; font-family: "Lucida Grande", sans-serif; }
+.chrome-aqua .titlebar .lights button { width: 14px; height: 14px; box-shadow: inset 0 2px 3px rgba(255,255,255,.7), 0 1px 1px rgba(0,0,0,.4); }
+.chrome-aqua .titlebar .lights .l1 { background: radial-gradient(circle at 50% 30%, #ffd2c9, #e0402b 60%, #b8200d); }
+.chrome-aqua .titlebar .lights .l2 { background: radial-gradient(circle at 50% 30%, #fff1c2, #f2b625 60%, #c98a00); }
+.chrome-aqua .titlebar .lights .l3 { background: radial-gradient(circle at 50% 30%, #d7f5c2, #5fbf3a 60%, #2f8b12); }
+.chrome-aqua .toolbar .tbtn .ic { color: #2a5db0; }
+.chrome-aqua .btn, .chrome-aqua .msg-actions button { border-radius: 12px; background: linear-gradient(#ffffff, #e6e6e6 50%, #d9d9d9 51%, #f3f3f3); border: 1px solid #8c8c8c; }
+.chrome-aqua .btn.primary { background: linear-gradient(#cfe3fb, #7db0ef 50%, #5e9be8 51%, #a9d0fb); color: #000; border-color: #4b74b0; }
+.chrome-aqua .mrow.alt, .chrome-metal .mrow.alt { background: var(--list-alt); }
+.chrome-aqua .colhead > div, .chrome-metal .colhead > div { border-right-color: #b5b5b5; }
+.chrome-aqua .fitem.sel, .chrome-metal .fitem.sel { border-radius: 0; margin: 0; }
+.chrome-metal.app-frame { background: linear-gradient(#d3d3d3, #9f9f9f); }
+.chrome-metal .toolbar { border-bottom: 0; }
+.chrome-metal .toolbar .tbtn .ic { color: #333; filter: drop-shadow(0 1px 0 rgba(255,255,255,.7)); }
+.chrome-metal .main { margin: 0 8px 4px; gap: 6px; }
+.chrome-metal .sidebar, .chrome-metal .listpane, .chrome-metal .readpane { border: 1px solid #6e6e6e; border-radius: 0; }
+.chrome-metal .statusbar { background: transparent; border: 0; }
+.chrome-metal .toolbar .search input { border-radius: 12px; }
+
+/* ---------- GTK2 (Clearlooks) / Adwaita ---------- */
+.chrome-gtk2 .titlebar { height: 26px; }
+.chrome-gtk2 .titlebar .ttl { text-align: center; font-weight: 700; }
+.chrome-gtk2 .toolbar .tbtn:hover:not(:disabled) { background: linear-gradient(#ffffff, #e8e6e3); border: 1px solid #a19d97; border-radius: 3px; }
+.chrome-gtk2 .menubar { background: linear-gradient(#f7f6f5, #e8e6e3); }
+.chrome-gtk2 .menubar > div:hover, .chrome-gtk2 .menubar > div.open { background: linear-gradient(#9bb7e0, #6d8fc4); }
+.chrome-gtk2 .colhead > div { background: linear-gradient(#fafafa, #e4e2df); border-right: 1px solid #c4c0bb; }
+.chrome-gtk2 .sidebar .sect { text-transform: none; letter-spacing: 0; color: var(--side-fg); }
+.chrome-gtk2 .fitem { border-radius: 0; margin: 0; }
+.chrome-adwaita .titlebar { height: 46px; font-weight: 700; }
+.chrome-adwaita .titlebar .ttl { font-weight: 700; }
+.chrome-adwaita .titlebar .wc button { width: 24px; height: 24px; border-radius: 50%; margin: 0 4px; background: rgba(0,0,0,.08); }
+.chrome-adwaita .titlebar .wc { align-items: center; padding-right: 8px; }
+.chrome-adwaita .toolbar .tbtn { border: 1px solid #cdc7c2; background: linear-gradient(#f4f2f1, #ebe8e5); border-radius: 5px; margin-right: 3px; }
+.chrome-adwaita .sidebar .sect { text-transform: none; letter-spacing: 0; }
+
+/* ---------- Webbmejl ---------- */
+.chrome-web98 { font-family: Verdana, Arial, sans-serif; }
+.chrome-web98 .fitem { border-radius: 0; margin: 0; color: #fff; text-decoration: underline; }
+.chrome-web98 .fitem.sel { text-decoration: none; }
+.chrome-web98 .colhead > div { border-right-color: #fff; font-weight: 700; }
+.chrome-web98 .toolbar { border: 0; }
+.chrome-web98 .toolbar .tbtn { color: #0000ee; text-decoration: underline; padding: 4px 6px; }
+.chrome-web98 .toolbar .tbtn:hover:not(:disabled) { background: transparent; border-color: transparent; color: #ff0000; }
+.chrome-web98 .webbanner .logo { font-family: "Arial Black", Arial, sans-serif; color: #ffcc00; text-shadow: 2px 2px #000; }
+.chrome-web98 .btn { border-radius: 0; background: #ddd; border: 2px outset #eee; }
+.chrome-web98 .mrow { border-bottom: 1px solid #ccc; }
+.chrome-web2003 .webbanner { background: linear-gradient(#5a8be6, #2b5fd0); }
+.chrome-web2003 .webbanner .logo { font-family: Verdana, sans-serif; }
+.chrome-web2003 .webtabs div.sel { background: #fff; }
+.chrome-web2003 .fitem { border-radius: 2px; }
+.chrome-weblive .webbanner .logo { font-family: "Segoe UI", sans-serif; font-weight: 300; font-style: normal; }
+
+/* ---------- CRT ---------- */
+.chrome-crt { text-shadow: 0 0 6px color-mix(in srgb, var(--fg) 60%, transparent); }
+.chrome-crt::after { content: ''; position: fixed; inset: 0; pointer-events: none; background: repeating-linear-gradient(rgba(0,0,0,.18) 0 1px, transparent 1px 3px); z-index: 3000; }
+.chrome-crt * { border-radius: 0 !important; }
+.chrome-crt .btn, .chrome-crt .toolbar .tbtn { border: 1px solid var(--fg) !important; }
+.chrome-crt .toolbar .tbtn span::before { content: '['; } .chrome-crt .toolbar .tbtn span::after { content: ']'; }
+
+/* ---------- Mörka teman: iframe-bakgrund ---------- */
+.is-dark .msg-body iframe { color-scheme: dark; }

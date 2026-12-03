@@ -1,0 +1,336 @@
+import { useEffect, useState } from 'preact/hooks';
+import { Icon } from '../icons.jsx';
+import { app, bump, closeDialog, openDialog, toast, errToast, confirmDlg, refreshList } from '../state.js';
+import { getSettings, setSettings, resetSettings, replaceSettings, COLUMNS, DEFAULTS } from '../settings.js';
+import { THEMES, THEME_GROUPS, themeById } from '../themes.js';
+import { getAccounts, saveAccount, removeAccount, reorderAccounts } from '../../core/accounts.js';
+import { mail, ROLE_NAMES } from '../../core/mail.js';
+import { store } from '../../core/store.js';
+import { platform } from '../../core/platform.js';
+import { Switch } from './common.jsx';
+import { colorFor } from '../util.js';
+import { VERSION } from '../version.js';
+
+const PAGES = [
+  ['tema', 'Teman', 'palette'], ['layout', 'Layout & fönster', 'layout'], ['typsnitt', 'Typsnitt & storlek', 'type'],
+  ['mappar', 'Mappar & etiketter', 'folder'], ['lista', 'Meddelandelistan', 'columns'], ['lasa', 'Läsa brev', 'eye'],
+  ['skriva', 'Skriva brev', 'compose'], ['konton', 'Konton', 'user'], ['synk', 'Synka mellan enheter', 'sync'],
+  ['avancerat', 'Avancerat', 'settings'], ['om', 'Om Noixerus E-post', 'info'],
+];
+
+function Row({ label, help, children }) {
+  return <div class="srow"><div class="lab"><div>{label}</div>{help ? <div class="help">{help}</div> : null}</div>{children}</div>;
+}
+function Sel({ k, opts, s, onSet }) {
+  return <select value={String(s[k])} onChange={(e) => { const v = e.target.value; const o = opts.find(([x]) => String(x) === v); onSet({ [k]: o ? o[0] : v }); }}>{opts.map(([v, l]) => <option value={String(v)}>{l}</option>)}</select>;
+}
+function Tog({ k, s, onSet }) { return <Switch checked={s[k]} onChange={(v) => onSet({ [k]: v })} />; }
+function Num({ k, s, onSet, min, max, step = 1, unit }) {
+  return <span class="row"><input type="number" value={s[k]} min={min} max={max} step={step} onChange={(e) => onSet({ [k]: Number(e.target.value) })} />{unit ? <span class="muted">{unit}</span> : null}</span>;
+}
+
+export function ThemePreview({ t }) {
+  const v = t.vars;
+  const bgOk = (x) => x;
+  return (
+    <div class="prev" style={{ background: bgOk(v.bg), fontFamily: v.font }}>
+      <div class="pt" style={{ background: v.title }} />
+      <div class="pt" style={{ background: v.tb, height: '9px', borderBottom: `1px solid ${v.border}` }} />
+      <div class="pb">
+        <div class="ps" style={{ background: v.side, borderRight: `1px solid ${v.border}`, padding: '4px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+          <i style={{ display: 'block', height: '6px', borderRadius: '2px', background: v.sideSel }} />
+          <i style={{ display: 'block', height: '6px', width: '70%', borderRadius: '2px', background: v.sideFg || v.fg, opacity: .25 }} />
+          <i style={{ display: 'block', height: '6px', width: '80%', borderRadius: '2px', background: v.sideFg || v.fg, opacity: .25 }} />
+        </div>
+        <div class="pl" style={{ background: v.list, borderRight: `1px solid ${v.border}` }}>
+          <i style={{ background: v.sel }} /><i style={{ background: v.listFg || v.fg, opacity: .2 }} /><i style={{ background: v.listFg || v.fg, opacity: .2 }} /><i style={{ background: v.listFg || v.fg, opacity: .2 }} />
+        </div>
+        <div class="pr" style={{ background: v.read || v.list }}>
+          <i style={{ background: v.readFg || v.fg, width: '70%', opacity: .7 }} /><i style={{ background: v.readFg || v.fg }} /><i style={{ background: v.readFg || v.fg }} /><i style={{ background: v.readFg || v.fg, width: '60%' }} />
+          <i style={{ background: v.accent, width: '30%', height: '6px', marginTop: 'auto', opacity: 1 }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ThemePage({ s, onSet }) {
+  const [group, setGroup] = useState('Alla');
+  const groups = ['Alla', 'Favoriter', ...THEME_GROUPS];
+  const list = THEMES.filter((t) => group === 'Alla' || (group === 'Favoriter' ? s.favorites.includes(t.id) : t.group === group));
+  return (
+    <>
+      <h3>Överraska mig</h3>
+      <Row label="Byt till ett slumpvis tema varje gång programmet startar" help={s.lastSurprise ? 'Senast blev det: ' + themeById(s.lastSurprise).name : null}><Tog k="surprise" s={s} onSet={onSet} /></Row>
+      {s.surprise ? <Row label="Välj bland"><Sel k="surprisePool" s={s} onSet={onSet} opts={[['alla', 'Alla teman'], ['favoriter', 'Mina favoriter (stjärnmärkta)'], ['retro', 'Bara klassiska (Outlook, Eudora, Pegasus …)'], ['moderna', 'Bara moderna'], ['ljusa', 'Bara ljusa'], ['morka', 'Bara mörka']]} /></Row> : null}
+      <Row label="Låt temat bestämma layout, listutseende och verktygsfält" help="Stäng av för att alltid använda dina egna val under Layout & fönster."><Tog k="themeLayout" s={s} onSet={onSet} /></Row>
+      <Row label="Egen accentfärg" help="Lämna tom för temats färg."><span class="row"><input type="color" value={s.accent || '#2563eb'} onInput={(e) => onSet({ accent: e.target.value })} />{s.accent ? <button class="btn small" onClick={() => onSet({ accent: '' })}>Återställ</button> : null}</span></Row>
+      <h3>Teman ({THEMES.length} st)</h3>
+      <div class="row" style={{ flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
+        {groups.map((g) => <button class={'btn small' + (g === group ? ' primary' : '')} onClick={() => setGroup(g)}>{g}</button>)}
+      </div>
+      <div class="theme-grid">
+        {list.map((t) => (
+          <div class={'theme-card' + (s.theme === t.id ? ' sel' : '')} onClick={() => onSet({ theme: t.id })} title={t.name}>
+            <ThemePreview t={t} />
+            <div class="tn"><span>{t.name}</span>
+              <button class={'fav' + (s.favorites.includes(t.id) ? ' on' : '')} title="Favorit" onClick={(e) => { e.stopPropagation(); onSet({ favorites: s.favorites.includes(t.id) ? s.favorites.filter((x) => x !== t.id) : [...s.favorites, t.id] }); }}>
+                <Icon name={s.favorites.includes(t.id) ? 'starFill' : 'star'} size={15} />
+              </button>
+            </div>
+          </div>
+        ))}
+        {!list.length ? <div class="muted">Inga teman här än – klicka på stjärnan på ett tema för att göra det till favorit.</div> : null}
+      </div>
+    </>
+  );
+}
+
+function LayoutPage({ s, onSet }) {
+  return (
+    <>
+      {s.themeLayout ? <div class="banner" style={{ margin: '0 0 12px' }}><Icon name="info" size={16} />Temat bestämmer just nu layout, listutseende och verktygsfält. <button onClick={() => onSet({ themeLayout: false })}>Använd mina val</button></div> : null}
+      <h3>Fönsterlayout</h3>
+      <Row label="Layout"><Sel k="layout" s={s} onSet={onSet} opts={[['three', 'Tre kolumner (Apple Mail, nya Outlook)'], ['classic', 'Klassisk: lista överst, brev nederst'], ['wide', 'Bred: mappar dolda, lista + brev'], ['list', 'Bara lista – brevet öppnas i stället för listan'], ['mdi', 'Fönster i fönster (Eudora, Pegasus)'], ['web', 'Webbmejl (gamla Hotmail)']]} /></Row>
+      <Row label="Listans utseende"><Sel k="listStyle" s={s} onSet={onSet} opts={[['cards', 'Kort med förhandsvisning'], ['twoline', 'Två rader'], ['table', 'Tabell med kolumner']]} /></Row>
+      <Row label="Verktygsfält"><Sel k="toolbar" s={s} onSet={onSet} opts={[['big', 'Stora knappar med text'], ['small', 'Små ikoner'], ['icons', 'Ikoner'], ['text', 'Bara text'], ['hidden', 'Dolt (bara sökfältet)']]} /></Row>
+      <Row label="Menyrad"><Sel k="menubar" s={s} onSet={onSet} opts={[['auto', 'Enligt tema'], ['on', 'Visa alltid'], ['off', 'Dölj']]} /></Row>
+      <Row label="Statusrad"><Sel k="statusbar" s={s} onSet={onSet} opts={[['auto', 'Enligt tema'], ['on', 'Visa alltid'], ['off', 'Dölj']]} /></Row>
+      {platform.window && platform.window.setFrame ? <Row label="Fönsterram" help="Egen ram gör att temat även styr titelraden. Kräver omstart."><Sel k="windowFrame" s={s} onSet={(p) => { onSet(p); platform.window.setFrame(p.windowFrame); }} opts={[['custom', 'Temats egen ram'], ['system', 'Operativsystemets ram']]} /></Row> : null}
+      <h3>Storlekar</h3>
+      <Row label="Mappanelens bredd"><Num k="folderWidth" s={s} onSet={onSet} min={120} max={600} unit="px" /></Row>
+      <Row label="Listans bredd (tre kolumner)"><Num k="listWidth" s={s} onSet={onSet} min={200} max={1200} unit="px" /></Row>
+      <Row label="Brevrutans höjd (klassisk layout)"><Num k="previewHeight" s={s} onSet={onSet} min={15} max={85} unit="%" /></Row>
+      <Row label="Zoom för hela programmet"><span class="row"><input type="range" min="70" max="160" step="5" value={s.zoom} onInput={(e) => onSet({ zoom: Number(e.target.value) })} /><span style={{ width: '44px' }}>{s.zoom}%</span></span></Row>
+      <Row label="Täthet"><Sel k="density" s={s} onSet={onSet} opts={[['compact', 'Kompakt'], ['normal', 'Normal'], ['roomy', 'Luftig']]} /></Row>
+      <Row label="Rader med förhandsvisning (kortlista)"><Sel k="snippetLines" s={s} onSet={onSet} opts={[[0, 'Ingen'], [1, '1 rad'], [2, '2 rader'], [3, '3 rader'], [4, '4 rader']]} /></Row>
+      <Row label="Visa profilbilder (initialer)"><Tog k="showAvatars" s={s} onSet={onSet} /></Row>
+      <Row label="Visa kontofärg"><Tog k="showAccountColor" s={s} onSet={onSet} /></Row>
+      <Row label="Öppna brev" help="Dubbelklick öppnar alltid i eget fönster på datorn."><Sel k="openIn" s={s} onSet={onSet} opts={[['pane', 'I läsrutan'], ['window', 'I eget fönster']]} /></Row>
+    </>
+  );
+}
+
+const COMMON_FONTS = ['Arial', 'Calibri', 'Cambria', 'Candara', 'Consolas', 'Courier New', 'Georgia', 'Helvetica', 'Helvetica Neue', 'Lucida Grande', 'MS Sans Serif', 'Microsoft Sans Serif', 'Palatino', 'Roboto', 'San Francisco', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana', 'Comic Sans MS', 'Inter', 'Noto Sans', 'Open Sans', 'Ubuntu', 'Cantarell', 'DejaVu Sans', 'Menlo', 'Monaco', 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono'];
+
+function FontPage({ s, onSet }) {
+  const [fonts, setFonts] = useState(COMMON_FONTS);
+  const loadLocal = async () => {
+    try {
+      const l = await window.queryLocalFonts();
+      setFonts([...new Set(l.map((f) => f.family))].sort((a, b) => a.localeCompare(b)));
+      toast('Hittade ' + new Set(l.map((f) => f.family)).size + ' typsnitt');
+    } catch (e) { toast('Kunde inte läsa installerade typsnitt – skriv namnet själv.'); }
+  };
+  const F = ({ k, sk, label }) => (
+    <Row label={label}>
+      <span class="row">
+        <input type="text" list="fontlist" placeholder="Temats typsnitt" value={s[k]} onChange={(e) => onSet({ [k]: e.target.value })} style={{ width: '200px', fontFamily: s[k] || undefined }} />
+        {sk ? <input type="number" min="0" max="40" value={s[sk]} onChange={(e) => onSet({ [sk]: Number(e.target.value) })} title="Storlek i px (0 = temats)" style={{ width: '64px' }} /> : null}
+        {sk ? <span class="muted">px</span> : null}
+      </span>
+    </Row>
+  );
+  return (
+    <>
+      <datalist id="fontlist">{fonts.map((f) => <option value={f} />)}</datalist>
+      <div class="row" style={{ marginBottom: '8px' }}>
+        <span class="muted" style={{ flex: 1 }}>Tomt fält = temats typsnitt. Storlek 0 = temats storlek.</span>
+        {window.queryLocalFonts ? <button class="btn small" onClick={loadLocal}>Hämta mina installerade typsnitt</button> : null}
+      </div>
+      <F k="fontUi" sk="sizeUi" label="Menyer, mappar och knappar" />
+      <F k="fontList" sk="sizeList" label="Meddelandelistan" />
+      <F k="fontMsg" sk="sizeMsg" label="Läsa brev" />
+      <F k="fontCompose" sk="sizeCompose" label="Skriva brev" />
+      <F k="fontMono" label="Ren text och källkod (fast bredd)" />
+      <div class="card" style={{ marginTop: '16px' }}>
+        <div style={{ fontFamily: s.fontUi || undefined, fontSize: s.sizeUi ? s.sizeUi + 'px' : undefined }}>Exempel menyer: Inkorg · Skickat · Papperskorg</div>
+        <div style={{ fontFamily: s.fontList || undefined, fontSize: s.sizeList ? s.sizeList + 'px' : undefined, marginTop: '6px' }}><b>Kalle Anka</b> — Möte om budgeten på fredag</div>
+        <div style={{ fontFamily: s.fontMsg || undefined, fontSize: s.sizeMsg ? s.sizeMsg + 'px' : undefined, marginTop: '6px' }}>Hej! Räksmörgåsar och kaffe står framme klockan nio. Hälsningar, Åsa</div>
+      </div>
+    </>
+  );
+}
+
+function FolderPage({ s, onSet }) {
+  const accs = getAccounts();
+  const sf = s.smartFolders;
+  return (
+    <>
+      <h3>Enad inkorg</h3>
+      <Row label="Visa översikten (alla konton samlat)" help="Stäng av för att bara se varje konto för sig."><Tog k="unifiedInbox" s={s} onSet={onSet} /></Row>
+      {s.unifiedInbox ? [['inbox', 'Alla inkorgar'], ['unread', 'Olästa'], ['flagged', 'Flaggade'], ['drafts', 'Alla utkast'], ['sent', 'Alla skickade'], ['all', 'Alla brev']].map(([k, l]) => (
+        <Row label={'  ' + l}><Switch checked={sf[k]} onChange={(v) => onSet({ smartFolders: { ...sf, [k]: v } })} /></Row>
+      )) : null}
+      {s.unifiedInbox ? <Row label="Konton som ingår i översikten">{null}</Row> : null}
+      {s.unifiedInbox ? accs.map((a) => <Row label={'  ' + (a.name || a.email)}><Switch checked={a.unified !== false} onChange={async (v) => { a.unified = v; await saveAccount(a); bump(); refreshList(); }} /></Row>) : null}
+      <h3>Visning</h3>
+      <Row label="Antal vid mapparna"><Sel k="showCounts" s={s} onSet={onSet} opts={[['unread', 'Olästa'], ['total', 'Totalt'], ['both', 'Olästa/totalt'], ['none', 'Inget']]} /></Row>
+      <Row label="Visa etiketter (Gmail) på breven"><Tog k="showLabels" s={s} onSet={onSet} /></Row>
+      <h3>Vilka mappar och etiketter ska synas?</h3>
+      <div class="muted" style={{ marginBottom: '8px' }}>I Gmail är etiketter mappar – bocka ur de du inte vill se.</div>
+      {accs.map((a) => {
+        const fs = mail.getFolders(a.id).filter((f) => !f.noselect);
+        return (
+          <div class="card" style={{ marginBottom: '10px' }}>
+            <div class="row" style={{ marginBottom: '6px' }}><span class="acc-dot" style={{ width: '10px', height: '10px', borderRadius: '50%', background: a.color || colorFor(a.email) }} /><b>{a.name || a.email}</b></div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(200px,1fr))', gap: '4px' }}>
+              {fs.map((f) => (
+                <label class="row" style={{ gap: '6px' }}>
+                  <input type="checkbox" checked={!(a.hiddenFolders || []).includes(f.path)} onChange={async (e) => { a.hiddenFolders = e.target.checked ? (a.hiddenFolders || []).filter((p) => p !== f.path) : [...(a.hiddenFolders || []), f.path]; await saveAccount(a); bump(); }} />
+                  <span class="ellipsis">{f.role ? ROLE_NAMES[f.role] + ' (' + f.path + ')' : f.path}</span>
+                </label>
+              ))}
+              {!fs.length ? <span class="muted">Inga mappar hämtade ännu.</span> : null}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function ListPage({ s, onSet }) {
+  const cols = s.columns;
+  const move = (id, d) => { const i = cols.indexOf(id); const j = i + d; if (j < 0 || j >= cols.length) return; const c = [...cols]; [c[i], c[j]] = [c[j], c[i]]; onSet({ columns: c }); };
+  return (
+    <>
+      <h3>Kolumner (tabellvy)</h3>
+      <table class="coltbl">
+        {[...cols, ...COLUMNS.map((c) => c.id).filter((id) => !cols.includes(id))].map((id) => {
+          const c = COLUMNS.find((x) => x.id === id);
+          const on = cols.includes(id);
+          return (
+            <tr>
+              <td style={{ width: '30px' }}><input type="checkbox" checked={on} onChange={() => onSet({ columns: on ? cols.filter((x) => x !== id) : [...cols, id] })} /></td>
+              <td>{c.label}</td>
+              <td style={{ width: '90px', textAlign: 'right' }}>{on ? <><button class="iconbtn" style={{ display: 'inline-grid' }} onClick={() => move(id, -1)}>▲</button><button class="iconbtn" style={{ display: 'inline-grid' }} onClick={() => move(id, 1)}>▼</button></> : null}</td>
+            </tr>
+          );
+        })}
+      </table>
+      <div class="muted" style={{ fontSize: '.88em', marginTop: '4px' }}>Tips: dra i kolumnrubrikernas kanter för att ändra bredd, klicka för att sortera, högerklicka för att visa/dölja.</div>
+      <h3>Övrigt</h3>
+      <Row label="Datumformat"><Sel k="dateFormat" s={s} onSet={(p) => { onSet(p); refreshList(); }} opts={[['smart', 'Smart (14:32, igår, 3 dec)'], ['relative', 'Relativt (5 min sedan)'], ['short', 'Kort (2026-12-03)'], ['iso', 'ISO med tid'], ['long', 'Långt (tors 3 dec 2026 14:32)']]} /></Row>
+      <Row label="Gruppera i konversationer (trådar)"><Tog k="threads" s={s} onSet={(p) => { onSet(p); refreshList(); }} /></Row>
+      <Row label="Markera som läst efter"><Sel k="markReadDelay" s={s} onSet={onSet} opts={[[0, 'Direkt'], [1, '1 sekund'], [2, '2 sekunder'], [5, '5 sekunder'], [-1, 'Aldrig automatiskt']]} /></Row>
+      <Row label="Efter borttagning, visa"><Sel k="afterDelete" s={s} onSet={onSet} opts={[['next', 'Nästa brev'], ['prev', 'Föregående brev'], ['list', 'Ingenting (tillbaka till listan)']]} /></Row>
+      <Row label="Fråga innan brev tas bort"><Tog k="confirmDelete" s={s} onSet={onSet} /></Row>
+    </>
+  );
+}
+
+function ReadPage({ s, onSet }) {
+  return (
+    <>
+      <Row label="Bilder från internet" help="Bilder från internet kan avslöja för avsändaren att du öppnat brevet."><Sel k="remoteImages" s={s} onSet={onSet} opts={[['ask', 'Blockera och fråga'], ['always', 'Visa alltid'], ['never', 'Visa aldrig']]} /></Row>
+      <Row label="Visa ren text i stället för HTML när det går"><Tog k="preferPlain" s={s} onSet={onSet} /></Row>
+      <Row label="Visa alla rubrikrader"><Tog k="showAllHeaders" s={s} onSet={onSet} /></Row>
+      <h3>Betrodda avsändare ({s.trustedSenders.length})</h3>
+      {s.trustedSenders.map((a) => <div class="srow"><span class="lab">{a}</span><button class="btn small" onClick={() => onSet({ trustedSenders: s.trustedSenders.filter((x) => x !== a) })}>Ta bort</button></div>)}
+      {!s.trustedSenders.length ? <div class="muted">Inga ännu. Klicka "Alltid från …" på ett brev med bilder.</div> : null}
+    </>
+  );
+}
+
+function WritePage({ s, onSet }) {
+  return (
+    <>
+      <Row label="Format för nya brev"><Sel k="composeFormat" s={s} onSet={onSet} opts={[['html', 'Formaterad text (HTML)'], ['text', 'Ren text']]} /></Row>
+      <Row label="Skriv brev i"><Sel k="composeIn" s={s} onSet={onSet} opts={[['auto', 'Automatiskt'], ['window', 'Eget fönster'], ['inline', 'Huvudfönstret']]} /></Row>
+      <Row label="Svarets placering"><Sel k="replyPosition" s={s} onSet={onSet} opts={[['top', 'Ovanför citatet'], ['bottom', 'Under citatet']]} /></Row>
+      <Row label="Citatrubrik" help="{datum}, {namn} och {adress} byts ut."><input type="text" value={s.quoteHeader} onChange={(e) => onSet({ quoteHeader: e.target.value })} /></Row>
+      <Row label="Spara utkast automatiskt"><Sel k="autosaveSeconds" s={s} onSet={onSet} opts={[[0, 'Av'], [15, 'Var 15:e sekund'], [30, 'Var 30:e sekund'], [60, 'Varje minut'], [300, 'Var 5:e minut']]} /></Row>
+      <Row label="Varna om ämne saknas"><Tog k="confirmNoSubject" s={s} onSet={onSet} /></Row>
+      <Row label="Ctrl+Enter (⌘+Enter) skickar"><Tog k="ctrlEnterSends" s={s} onSet={onSet} /></Row>
+      <Row label="Stavningskontroll"><Tog k="spellcheck" s={s} onSet={onSet} /></Row>
+      <div class="muted" style={{ marginTop: '10px' }}>Signaturer ställs in per konto under Konton.</div>
+    </>
+  );
+}
+
+function AccountsPage() {
+  const accs = getAccounts();
+  const up = async (i, d) => { const ids = accs.map((a) => a.id); const j = i + d; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; await reorderAccounts(ids); bump(); };
+  return (
+    <>
+      <div class="row" style={{ marginBottom: '12px' }}><span style={{ flex: 1 }} class="muted">{accs.length} konton</span><button class="btn primary" onClick={() => openDialog({ type: 'account', back: 'settings' })}><Icon name="plus" size={16} />Lägg till konto</button></div>
+      {accs.map((a, i) => {
+        const st = mail.status.get(a.id) || {};
+        return (
+          <div class="srow">
+            <span class="acc-dot" style={{ width: '12px', height: '12px', borderRadius: '50%', background: a.color || colorFor(a.email), flex: 'none' }} />
+            <div class="lab"><div><b>{a.name || a.email}</b> <span class="muted">{a.type.toUpperCase()}</span>{!a.enabled ? <span class="muted"> (avstängt)</span> : null}</div><div class="help">{a.email} · {a.incoming.host}{st.error ? <span style={{ color: 'var(--flag)' }}> · {st.error}</span> : null}{a.secretError ? <span style={{ color: 'var(--flag)' }}> · lösenordet behöver anges igen</span> : null}</div></div>
+            <button class="iconbtn" title="Upp" onClick={() => up(i, -1)}>▲</button>
+            <button class="iconbtn" title="Ner" onClick={() => up(i, 1)}>▼</button>
+            <button class="btn small" onClick={() => openDialog({ type: 'account', accountId: a.id, back: 'settings' })}>Redigera</button>
+            <button class="btn small" onClick={async () => { if (await confirmDlg(`Ta bort kontot ${a.email} från Noixerus E-post? Breven på servern påverkas inte.`, 'Ta bort')) { await mail.disconnect(a.id); await store.clearAccount(a.id); await removeAccount(a.id); mail.startTimers(); refreshList(); openDialog({ type: 'settings', page: 'konton' }); } else openDialog({ type: 'settings', page: 'konton' }); }}>Ta bort</button>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function AdvancedPage({ s, onSet }) {
+  const [log, setLog] = useState(false);
+  const exportSettings = () => platform.saveFile('noixerus-installningar.json', new TextEncoder().encode(JSON.stringify(s, null, 2)), 'application/json');
+  const importSettings = (e) => { const f = e.target.files[0]; if (!f) return; f.text().then((t) => { replaceSettings(JSON.parse(t)); toast('Inställningarna lästes in'); bump(); }).catch(errToast); };
+  return (
+    <>
+      <h3>Hämta post</h3>
+      <Row label="Hämta post när programmet startar"><Tog k="checkOnStart" s={s} onSet={onSet} /></Row>
+      <Row label="Avisera om nya brev"><Tog k="notify" s={s} onSet={onSet} /></Row>
+      <Row label="Spela ljud vid ny post"><Tog k="sound" s={s} onSet={onSet} /></Row>
+      <Row label="Ladda ner hela brev upp till" help="Hela brevet sparas lokalt för snabb visning och fritextsökning."><Num k="maxBodyKB" s={s} onSet={onSet} min={50} max={20000} step={50} unit="kB" /></Row>
+      <h3>Inloggning med OAuth</h3>
+      <div class="muted" style={{ fontSize: '.88em', marginBottom: '6px' }}>För att logga in med Google- eller Microsoft-knappen behövs ett eget klient-ID (gratis) – se instruktionerna i README-filen. Gmail fungerar även med applösenord utan detta.</div>
+      <div class="fieldrow">
+        <div class="field"><label>Google klient-ID</label><input type="text" value={s.oauth.google.clientId} onChange={(e) => onSet({ oauth: { ...s.oauth, google: { ...s.oauth.google, clientId: e.target.value.trim() } } })} /></div>
+        <div class="field"><label>Google klienthemlighet</label><input type="text" value={s.oauth.google.clientSecret} onChange={(e) => onSet({ oauth: { ...s.oauth, google: { ...s.oauth.google, clientSecret: e.target.value.trim() } } })} /></div>
+      </div>
+      <div class="field"><label>Microsoft klient-ID (program-ID)</label><input type="text" value={s.oauth.microsoft.clientId} onChange={(e) => onSet({ oauth: { ...s.oauth, microsoft: { clientId: e.target.value.trim() } } })} /></div>
+      <h3>Säkerhetskopia av inställningar</h3>
+      <div class="row"><button class="btn" onClick={exportSettings}><Icon name="download" size={16} />Exportera</button><label class="btn"><Icon name="open" size={16} />Importera<input type="file" accept=".json" style={{ display: 'none' }} onChange={importSettings} /></label></div>
+      <h3>Felsökning</h3>
+      <div class="row" style={{ flexWrap: 'wrap' }}>
+        <button class="btn" onClick={() => setLog(!log)}>{log ? 'Dölj logg' : 'Visa anslutningslogg'}</button>
+        <button class="btn" onClick={async () => { if (await confirmDlg('Rensa alla lokalt sparade brev? De hämtas igen från servern.', 'Rensa')) { for (const a of getAccounts()) if (a.type !== 'pop3') await store.clearAccount(a.id); toast('Cachen rensad'); mail.syncAll(); } openDialog({ type: 'settings', page: 'avancerat' }); }}>Rensa brevcache</button>
+        <button class="btn danger" onClick={async () => { if (await confirmDlg('Återställ alla inställningar och teman till standard? Konton påverkas inte.', 'Återställ')) { resetSettings(); bump(); } openDialog({ type: 'settings', page: 'avancerat' }); }}>Återställ inställningar</button>
+      </div>
+      {log ? <pre class="logbox" style={{ marginTop: '10px' }}>{mail.logs.slice(-300).join('\n')}</pre> : null}
+    </>
+  );
+}
+
+function AboutPage() {
+  return (
+    <div style={{ textAlign: 'center', paddingTop: '20px' }}>
+      <img src="icon.png" width="96" height="96" alt="" />
+      <h2 style={{ margin: '10px 0 0' }}>Noixerus E-post</h2>
+      <div class="muted">Version {VERSION} · {platform.name}</div>
+      <p style={{ maxWidth: '460px', margin: '20px auto', lineHeight: 1.6 }}>Ett e-postprogram – bara e-post, inget annat. IMAP, POP3 och SMTP, enad inkorg, snabb sökning och {THEMES.length} teman från Apple Mail och Outlook till Eudora, Pegasus Mail, Thunderbird och Claws Mail.</p>
+      <div class="muted" style={{ fontSize: '.85em' }}>Sökning: skriv t.ex. <code>från:anna faktura</code>, <code>har:bilaga efter:2026-01-01</code>, <code>är:oläst</code>, <code>ämne:"möte imorgon"</code> eller <code>-nyhetsbrev</code>.</div>
+    </div>
+  );
+}
+
+export function SettingsDialog({ page: initial }) {
+  const [page, setPage] = useState(initial || (app.mobile ? null : 'tema'));
+  const s = getSettings();
+  const onSet = (p) => { setSettings(p); bump(); };
+  const P = { tema: ThemePage, layout: LayoutPage, typsnitt: FontPage, mappar: FolderPage, lista: ListPage, lasa: ReadPage, skriva: WritePage, konton: AccountsPage, avancerat: AdvancedPage, om: AboutPage }[page];
+  return (
+    <div class="overlay"><div class="dialog">
+      <div class="dhead">
+        {app.mobile && page ? <button class="iconbtn" onClick={() => setPage(null)}><Icon name="back" /></button> : <Icon name="settings" />}
+        <h2>{page ? PAGES.find((x) => x[0] === page)[1] : 'Inställningar'}</h2>
+        <button class="iconbtn" onClick={closeDialog} title="Stäng"><Icon name="close" size={16} /></button>
+      </div>
+      <div class={'settings' + (page ? ' has-page' : '')} style={{ flex: 1, minHeight: 0 }}>
+        <nav>{PAGES.map(([id, label, icon]) => <div class={page === id ? 'sel' : ''} onClick={() => (id === 'synk' ? openDialog({ type: 'sync' }) : setPage(id))}><Icon name={icon} size={17} />{label}</div>)}</nav>
+        <div class="spage">{P ? <P s={s} onSet={onSet} /> : null}</div>
+      </div>
+    </div></div>
+  );
+}

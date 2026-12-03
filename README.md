@@ -1,0 +1,103 @@
+# Noixerus E-post 0.1
+
+Ett e-postprogram för **Windows 11**, **macOS (Apple Silicon)** och **Android**. Det gör bara e-post: inga kalendrar och inga chattar.
+
+- IMAP, POP3 och SMTP, med färdiga inställningar för Gmail, Outlook/Hotmail, Microsoft 365, Yahoo, iCloud, AOL, GMX, WEB.DE, Zoho, Yandex, Mail.ru, Fastmail, Proton (via Bridge), mailbox.org, Posteo, one.com, Loopia och Binero. För andra leverantörer hittar programmet serverinställningarna automatiskt.
+- Flera konton i en enad inkorg, eller varje konto för sig. Du väljer själv vilka smarta mappar som visas (Alla inkorgar, Olästa, Flaggade, Alla utkast, Alla skickade, Alla brev) och vilka mappar och Gmail-etiketter som syns.
+- 65 teman. Det finns Apple Mail (Sonoma, Yosemite, Tiger, Jaguar), Outlook (97, Express 5/6, 2003, 2007, 2010, 2016, nya Outlook), Hotmail (1998, 2003, Live 2008), Eudora (3, 5, 7), Pegasus Mail (2.5, 3.1, 4.4, 4.8), Thunderbird (2, 3, 78, 115), Claws Mail (3, 4), Netscape Messenger 4.7 och klassiska Windows-teman. Dessutom finns ett 25-tal moderna färgteman.
+- Med **Överraska mig** får programmet ett slumpat tema vid varje start. Du kan välja att slumpa bland alla teman, bara dina favoriter, bara klassiska eller bara moderna.
+- Sex layouter: tre kolumner, klassisk, bred, bara lista, fönster i fönster (som Eudora/Pegasus) och webbmejl (som Hotmail). Du kan ändra typsnitt och storlek separat för menyer, lista, läsning och skrivning. Panelbredder, kolumner, täthet, zoom, verktygsfält, menyrad och statusrad går också att ställa in.
+- Snabb sökning i lokalt sparade brev. Du kan också söka på servern, och i Gmail används Gmails egen sökning.
+- Kontosynk mellan enheter utan molntjänst, via QR-kod eller en skriven kod.
+
+## Installera
+
+### Windows 11
+Kör `Noixerus-E-post-0.1-Windows-installation.exe`. Programmet installeras för din användare och behöver inga administratörsrättigheter. Det skapar genvägar på skrivbordet och i Start-menyn.
+Programmet är inte kodsignerat. Om Windows visar *”Windows skyddade datorn”* klickar du **Mer information → Kör ändå**.
+
+### Mac (M1–M4)
+Packa upp `Noixerus-E-post-0.1-Mac-AppleSilicon.zip` och dra **Noixerus E-post** till Program.
+Programmet är inte notariserat hos Apple. Första gången du öppnar det säger macOS att det inte kan kontrolleras. Gör så här:
+1. Försök öppna programmet en gång och klicka **Klar**.
+2. Öppna **Systeminställningar → Integritet och säkerhet**, scrolla ner och klicka **Öppna ändå**.
+
+Det går också att köra `xattr -dr com.apple.quarantine "/Applications/Noixerus E-post.app"` i Terminal.
+
+### Android
+APK-filen byggs automatiskt av GitHub Actions (se *Bygga* nedan). Hämta `Noixerus-E-post-0.1-Android.apk` från körningens **Artifacts**, öppna den på telefonen och tillåt installation från okända källor.
+
+## Lägga till konton
+
+| Tjänst | Inloggning |
+|---|---|
+| Gmail | **Applösenord**: Google-konto → Säkerhet → Tvåstegsverifiering → Applösenord. Det går också att logga in med Google (OAuth, se nedan). |
+| Outlook.com / Hotmail / Live | Microsoft tillåter bara OAuth. Du behöver ett eget klient-ID, se nedan. |
+| iCloud, Yahoo, AOL, Fastmail, Yandex, Mail.ru | Applösenord från tjänstens säkerhetsinställningar. |
+| Övriga | Vanligt lösenord. |
+
+### OAuth-klient-ID (för knapparna ”Logga in med Microsoft/Google”)
+Klient-ID:t är gratis. Lägg in det under **Inställningar → Avancerat**.
+
+**Microsoft:** Gå till portal.azure.com → *App registrations* → *New registration*.
+1. Välj kontotypen ”Accounts in any organizational directory and personal Microsoft accounts”.
+2. Lägg till plattformen **Mobile and desktop applications** med omdirigerings-URI:erna `http://localhost` och `http://127.0.0.1`.
+3. Under *API permissions* lägger du till `IMAP.AccessAsUser.All`, `POP.AccessAsUser.All`, `SMTP.Send` och `offline_access` (Office 365 Exchange Online / Microsoft Graph).
+4. Kopiera *Application (client) ID*.
+
+**Google:** Gå till console.cloud.google.com.
+1. Skapa ett projekt och aktivera Gmail API.
+2. Under *OAuth-samtyckesskärm* lägger du till din egen adress som testanvändare.
+3. Under *Inloggningsuppgifter* skapar du ett *OAuth-klient-ID* av typen **Datorapp**.
+4. Kopiera klient-ID och klienthemlighet.
+
+## Synka konton mellan enheter
+1. På enheten som har kontona: **Verktyg → Synka konton mellan enheter → Visa kod på den här enheten**.
+2. På den andra enheten: **Anslut till en annan enhet**. Skanna QR-koden eller skriv in koden, och välj *åt båda hållen*, *hämta* eller *skicka*.
+3. Stäng servern. Ingenting synkas förrän du gör om stegen.
+
+Båda enheterna måste vara på samma nätverk. Allt som skickas krypteras med AES-256-GCM, med en nyckel som tas fram ur den hemliga delen av koden. Servern stänger sig själv efter 15 minuter eller efter fem felaktiga försök. Om du vill kan även inställningar och teman synkas, men den mottagande enheten måste tillåta det.
+
+## Sökning
+Skriv i sökfältet. Du kan kombinera fritt:
+
+`från:anna` · `till:pelle` · `ämne:"möte imorgon"` · `har:bilaga` · `bilaga:pdf` · `är:oläst` / `är:läst` / `är:flaggad` · `efter:2026-01-01` · `före:2026-06-30` · `datum:idag` / `igår` / `vecka` / `månad` · `i:skickat` · `konto:jobbet` · `etikett:kvitton` · `större:5M` · `mindre:100k` · `-ord` (uteslut)
+
+Klicka **Sök i alla mappar** för att söka i hela brevlådan och **Sök på servern** för att även söka i äldre brev som inte har hämtats.
+
+## Kortkommandon
+Ctrl+N nytt brev · Ctrl+R svara · Ctrl+Shift+R svara alla · Ctrl+L vidarebefordra · Ctrl+F sök · Delete ta bort · A arkivera · J skräppost · S/Insert flagga · Ctrl+Q/Ctrl+U läst/oläst · F5 hämta post · Ctrl+P skriv ut · Ctrl+, inställningar · Ctrl+Enter skicka. På Mac används ⌘ i stället för Ctrl.
+
+## Säkerhet
+- Lösenorden krypteras med operativsystemets säkra lagring: Windows DPAPI, macOS Nyckelring och Android Keystore.
+- HTML-brev visas i en sandlåda där inga skript kan köras. Bilder från internet blockeras tills du väljer att visa dem.
+
+## Bygga själv
+Kräver Node.js 22.
+
+```
+npm install
+npm test              # testar IMAP, POP3, SMTP, MIME, sökning och synk mot testservrar
+npm start             # startar programmet
+npm run dist:win      # Windows-installation (på Windows)
+npm run dist:mac      # Mac-dmg/zip (på Mac)
+npm run android       # APK (kräver Android SDK och Java 17)
+```
+
+Det enklaste sättet att få alla tre plattformarna är att lägga projektet i ett GitHub-repo. Arbetsflödet `.github/workflows/bygg.yml` bygger då Windows-installation, Mac-dmg och Android-APK vid varje push.
+
+### Projektets delar
+- `src/core/`: postmotorn i ren JavaScript (IMAP, POP3, SMTP, MIME, sökning, lagring, synk, OAuth). Samma kod används på alla plattformar.
+- `src/ui/`: gränssnittet (Preact), teman (`themes.js`), ramarna för de klassiska utseendena (`chrome.css`) och inställningarna.
+- `src/platform/`: kopplingarna till Electron (Windows/Mac) och Android.
+- `electron/`: Windows/Mac-programmet (nätverk, säker lagring, fönster, filer).
+- `android/`: Android-projektet (Capacitor) med en egen Java-plugin för nätverk, Keystore, filer och aviseringar.
+
+## Begränsningar i 0.1
+- Ny post hämtas med jämna mellanrum (1–60 minuter, ställs in per konto) i stället för direkt push (IMAP IDLE).
+- På Android kollas posten bara när appen är öppen.
+- OAuth-inloggning kräver ett eget klient-ID (se ovan). Applösenord fungerar utan det.
+- Windows- och Mac-versionerna är inte kodsignerade.
+
+## Versioner
+- **0.1** (2026-12-03): första versionen.

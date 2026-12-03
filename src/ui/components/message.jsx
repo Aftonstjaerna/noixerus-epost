@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import DOMPurify from 'dompurify';
 import { Icon } from '../icons.jsx';
-import { app, bump, actions, errToast, toast, refreshList, openMenu, rowByKey } from '../state.js';
+import { app, bump, actions, errToast, toast, refreshList, openMenu, rowByKey, openInPane } from '../state.js';
 import { getSettings, setSettings } from '../settings.js';
 import { mail } from '../../core/mail.js';
 import { store } from '../../core/store.js';
@@ -35,6 +35,9 @@ function hasRemote(html) {
   return /<img[^>]+src\s*=\s*["']?\s*https?:/i.test(html) || /url\(\s*['"]?https?:/i.test(html) || /background\s*=\s*["']?https?:/i.test(html);
 }
 
+// Aktuell svephanterare (sätts av MessageView på mobil); iframens pekhändelser skickas hit
+export const swipeBus = { h: null };
+
 function HtmlFrame({ html, allowRemote, cid }) {
   const ref = useRef();
   const s = getSettings();
@@ -60,6 +63,11 @@ function HtmlFrame({ html, allowRemote, cid }) {
         else if (href.startsWith('#')) { const t = d.getElementById(href.slice(1)) || d.getElementsByName(href.slice(1))[0]; t && t.scrollIntoView(); }
       });
       d.addEventListener('keydown', (e) => document.dispatchEvent(new KeyboardEvent('keydown', e)));
+      const se = () => d.scrollingElement || d.documentElement;
+      d.addEventListener('touchstart', (e) => swipeBus.h && swipeBus.h.start(e.touches[0].screenX, e.touches[0].screenY, se()), { passive: true });
+      d.addEventListener('touchmove', (e) => swipeBus.h && swipeBus.h.move(e.touches[0].screenX, e.touches[0].screenY), { passive: true });
+      d.addEventListener('touchend', () => swipeBus.h && swipeBus.h.end(), { passive: true });
+      d.addEventListener('touchcancel', () => swipeBus.h && swipeBus.h.end(true), { passive: true });
     };
     f.addEventListener('load', onLoad);
     return () => { f.removeEventListener('load', onLoad); ro && ro.disconnect(); };
@@ -215,7 +223,83 @@ export async function printMessage(m) {
   } catch (e) { errToast(e); }
 }
 
-export function MessageView({ messageKey, onClose, standalone }) {
+function neighbor(key, dir) {
+  const i = app.rows.findIndex((m) => m.key === key);
+  if (i < 0) return null;
+  return app.rows[i + dir] || null;
+}
+
+function useSwipeNav(paneRef, messageKey, enabled) {
+  useEffect(() => {
+    const pane = paneRef.current;
+    if (!enabled || !pane) return;
+    pane.style.transition = 'transform .2s ease, opacity .2s ease';
+    pane.style.transform = 'translateX(0)';
+    pane.style.opacity = '1';
+    let st = null;
+    const h = {
+      start(x, y, scrollEl) { st = { x, y, dx: 0, active: false, scrollEl }; },
+      move(x, y) {
+        if (!st) return;
+        const dx = x - st.x, dy = y - st.y;
+        if (!st.active) {
+          if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.7) {
+            const se = st.scrollEl;
+            if (se && se.scrollWidth > se.clientWidth + 4) {
+              if (dx < 0 && se.scrollLeft + se.clientWidth < se.scrollWidth - 2) { st = null; return; }
+              if (dx > 0 && se.scrollLeft > 2) { st = null; return; }
+            }
+            st.active = true;
+            pane.style.transition = 'none';
+          } else if (Math.abs(dy) > 16) { st = null; return; }
+        }
+        if (!st.active) return;
+        const has = neighbor(messageKey, dx < 0 ? 1 : -1);
+        st.dx = has ? dx : dx * 0.25;
+        pane.style.transform = `translateX(${st.dx}px)`;
+        pane.style.opacity = String(1 - Math.min(0.45, Math.abs(st.dx) / 700));
+      },
+      end(cancel) {
+        const s0 = st; st = null;
+        if (!s0 || !s0.active) return;
+        const dir = s0.dx < 0 ? 1 : -1;
+        const next = neighbor(messageKey, dir);
+        pane.style.transition = 'transform .2s ease, opacity .2s ease';
+        if (!cancel && next && Math.abs(s0.dx) > Math.min(110, pane.clientWidth * 0.25)) {
+          pane.style.transform = `translateX(${dir > 0 ? -pane.clientWidth : pane.clientWidth}px)`;
+          pane.style.opacity = '0';
+          setTimeout(() => {
+            pane.style.transition = 'none';
+            pane.style.transform = `translateX(${dir > 0 ? pane.clientWidth * 0.4 : -pane.clientWidth * 0.4}px)`;
+            app.selected = new Set([next.key]); app.focus = next.key; app.anchor = next.key;
+            openInPane(next.key);
+          }, 190);
+        } else {
+          pane.style.transform = 'translateX(0)';
+          pane.style.opacity = '1';
+          if (!next && Math.abs(s0.dx) > 40) toast(dir > 0 ? 'Det här är det sista brevet' : 'Det här är det första brevet', { ms: 1500 });
+        }
+      },
+    };
+    swipeBus.h = h;
+    const ts = (e) => { if (e.target.closest('.msg-actions, input, textarea, [contenteditable]')) return; h.start(e.touches[0].screenX, e.touches[0].screenY, null); };
+    const tm = (e) => h.move(e.touches[0].screenX, e.touches[0].screenY);
+    const te = () => h.end();
+    const tc = () => h.end(true);
+    pane.addEventListener('touchstart', ts, { passive: true });
+    pane.addEventListener('touchmove', tm, { passive: true });
+    pane.addEventListener('touchend', te, { passive: true });
+    pane.addEventListener('touchcancel', tc, { passive: true });
+    return () => {
+      if (swipeBus.h === h) swipeBus.h = null;
+      pane.removeEventListener('touchstart', ts); pane.removeEventListener('touchmove', tm);
+      pane.removeEventListener('touchend', te); pane.removeEventListener('touchcancel', tc);
+    };
+  });
+}
+
+export function MessageView({ messageKey, onClose, standalone, swipe }) {
+  const paneRef = useRef();
   const [state, setState] = useState({ loading: true });
   const row = rowByKey(messageKey);
   const thread = row && row._thread ? [...row._thread].sort((a, b) => a.date - b.date) : null;
@@ -240,12 +324,15 @@ export function MessageView({ messageKey, onClose, standalone }) {
     return () => { alive = false; };
   }, [messageKey, row && row.flags.join(), row && row._thread && row._thread.length]);
 
-  if (state.loading) return <div class="pane readpane grow"><div class="empty">Hämtar brevet…</div></div>;
-  if (state.error) return <div class="pane readpane grow"><div class="empty"><div class="big">⚠</div>{state.error}</div></div>;
+  useSwipeNav(paneRef, messageKey, swipe && !state.loading);
+  if (state.loading) return <div class="pane readpane grow" ref={paneRef}><div class="empty">Hämtar brevet…</div></div>;
+  if (state.error) return <div class="pane readpane grow" ref={paneRef}><div class="empty"><div class="big">⚠</div>{state.error}</div></div>;
   const main = state.items[state.items.length - 1].m;
   const m = state.m;
+  const idx = app.rows.findIndex((x) => x.key === messageKey);
   return (
-    <div class="pane readpane grow">
+    <div class="pane readpane grow" ref={paneRef}>
+      {swipe && idx >= 0 ? <div class="mpos">{idx + 1} av {app.rows.length}</div> : null}
       <MessageActions m={thread ? main : m} onClose={onClose} />
       <div class="msg-scroll">
         {state.items.length === 1 ? (

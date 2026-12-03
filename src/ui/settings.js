@@ -81,6 +81,10 @@ export const DEFAULTS = {
   maxBodyKB: 600,
   confirmDelete: false,
   afterDelete: 'next',        // next | prev | list
+  swipeRight: 'read',         // svep åt höger i listan (mobil): read | flag | archive | delete | junk | none
+  swipeLeft: 'flag',
+  swipeReader: true,          // svep i läsvyn för nästa/föregående brev
+  fullscreen: true,           // Android: dölj statusraden och använd hela skärmen
   oauth: { google: { clientId: '', clientSecret: '' }, microsoft: { clientId: '' } },
   deviceName: '',
 };

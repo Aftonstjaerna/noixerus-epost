@@ -338,3 +338,108 @@ video.scan { width: 100%; max-width: 420px; border-radius: 12px; background: #00
 .density-roomy .fitem { min-height: 34px; }
 
 .mrow .c.fx { padding: 0; display: grid; place-items: center; }
+
+/* ===================== Mobil 2.0: rubriker, svep, stilar ===================== */
+.mobile .grow { flex: 1; min-width: 0; }
+.mobile .vlist { font-size: var(--size-list, var(--size)); }
+.mhead { flex: none; color: var(--title-fg); background: var(--title); user-select: none; }
+.mhead .mrowtop { display: flex; align-items: center; gap: 4px; }
+.mhead .iconbtn { padding: 10px; border-radius: 50%; }
+.mhead .mbig { font-weight: 800; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mhead .msub { color: var(--muted); }
+.mhead .mpill { display: flex; align-items: center; gap: 6px; background: var(--pill); border-radius: 28px; padding: 0 6px 0 12px; min-height: 46px; color: var(--fg); }
+.mhead .mpill input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font-size: 1.05em; padding: 10px 0; }
+.mhead .mpill input::-webkit-search-cancel-button { display: none; }
+.mhead.multi .mbig.small { font-size: 1.25em; padding-left: 6px; }
+
+/* One UI / Glas */
+.mhead.oneui, .mhead.glass { padding: 22px 6px 16px 4px; }
+.mhead.oneui .mbig, .mhead.glass .mbig { font-size: 2.05em; letter-spacing: -.01em; }
+.mhead.oneui .msub, .mhead.glass .msub { font-size: 1.05em; margin-top: 4px; }
+.mhead .mtitles { padding-left: 6px; }
+.mstyle-glass .mhead { color: #fff; background: transparent; }
+.mstyle-glass .mhead .msub { color: rgba(255,255,255,.8); }
+.mstyle-oneui .mlistwrap, .mstyle-glass .mlistwrap { padding: 0 12px; }
+.mstyle-oneui .mlistwrap .listpane, .mstyle-glass .mlistwrap .listpane { background: transparent; }
+.mstyle-oneui .vlist, .mstyle-glass .vlist { background: var(--card); border-radius: var(--mradius) var(--mradius) 0 0; }
+.mstyle-glass .vlist { backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4); }
+.mstyle-oneui .vlist::-webkit-scrollbar, .mstyle-glass .vlist::-webkit-scrollbar { width: 6px; }
+.mstyle-oneui .vlist::-webkit-scrollbar-thumb, .mstyle-glass .vlist::-webkit-scrollbar-thumb { background: var(--accent); border: 0; border-radius: 6px; }
+
+/* Material */
+.mhead.material { padding: 12px 14px 2px; background: var(--bg); }
+.mhead.material .msub { font-size: .9em; padding: 12px 6px 4px; font-weight: 600; color: var(--muted); }
+/* iOS */
+.mhead.ios { padding: 8px 8px 10px 4px; }
+.mhead.ios .txtbtn { border: 0; background: transparent; color: var(--accent); font-size: 1.05em; display: flex; align-items: center; gap: 2px; padding: 8px 6px; }
+.mhead.ios .mbig { font-size: 2.15em; padding: 6px 10px 10px; }
+.mhead.ios .mpill { margin: 0 8px; min-height: 38px; border-radius: 11px; color: var(--muted); }
+.mhead.ios .mpill input { color: var(--fg); font-size: 1em; padding: 7px 0; }
+.mbottombar { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-top: 1px solid var(--border); background: var(--tb); color: var(--accent); font-size: .82em; text-align: center; }
+.mbottombar .grow { color: var(--muted); }
+.mbottombar .iconbtn { color: var(--accent); padding: 10px; }
+
+/* FAB */
+.mobile .fab { background: var(--fab); color: var(--fab-fg); }
+.mstyle-oneui .fab, .mstyle-glass .fab { width: 66px; height: 66px; border-radius: 50%; box-shadow: 0 6px 22px rgba(0,0,0,.18); right: 22px; bottom: 26px; }
+.mobile .fab.ext { width: auto; height: 56px; border-radius: 16px; padding: 0 22px 0 18px; display: flex; gap: 10px; font-weight: 600; font-size: 1.02em; }
+
+/* Mobilrader */
+.mrow.mob { touch-action: pan-y; border-bottom: 0; background: transparent !important; color: var(--list-fg); }
+.mrow.mob .swipe-bg { position: absolute; inset: 0; display: none; align-items: center; color: #fff; font-weight: 700; padding: 0 26px; }
+.mrow.mob[data-dir] .swipe-bg { display: flex; }
+.mrow.mob[data-dir=left] .swipe-bg { justify-content: flex-end; }
+.mrow.mob .swipe-bg .sb-in { display: flex; align-items: center; gap: 10px; transform: scale(.85); opacity: .75; transition: transform .15s, opacity .15s; }
+.mrow.mob .swipe-bg.armed .sb-in { transform: scale(1.08); opacity: 1; }
+.mrow.mob .sb-ic { display: none; }
+.swipe-bg[data-kind=read] .sb-read, .swipe-bg[data-kind=flag] .sb-flag, .swipe-bg[data-kind=archive] .sb-archive, .swipe-bg[data-kind=delete] .sb-delete, .swipe-bg[data-kind=junk] .sb-junk { display: inline-flex; }
+.mrow.mob .swipe-fg { position: absolute; inset: 0; display: flex; align-items: flex-start; gap: 12px; padding: 14px 18px 12px 22px; background: var(--card); will-change: transform; }
+.mrow.mob::after { content: ''; position: absolute; left: 22px; right: 22px; bottom: 0; height: 1px; background: var(--border); z-index: 2; }
+.mrow.mob.msel .swipe-fg { background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.mrow.mob .mcard { gap: 3px; min-width: 0; }
+.mrow.mob .mcard .l1 { display: flex; align-items: center; gap: 6px; }
+.mrow.mob .from { font-size: 1.22em; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: inherit; }
+.mrow.mob .dt { color: var(--muted); font-size: .92em; white-space: nowrap; }
+.mrow.mob .mi-ic { color: var(--muted); }
+.mrow.mob .subj { font-size: 1.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: inherit; }
+.mrow.mob .l3 { display: flex; align-items: flex-start; gap: 8px; }
+.mrow.mob .snip { flex: 1; color: var(--muted); font-size: .98em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; line-height: 1.38; }
+.mrow.mob .mstar { border: 0; background: transparent; color: var(--muted); padding: 0 0 0 6px; opacity: .8; margin-top: -2px; }
+.mrow.mob .mstar.on { color: var(--star); opacity: 1; }
+.mrow.mob.unread .from, .mrow.mob.unread .subj { font-weight: 700; color: var(--unread); }
+.mrow.mob .mdot { width: 9px; height: 9px; border-radius: 50%; flex: none; margin: 9px -4px 0 -10px; }
+.mrow.mob .mdot.on { background: var(--accent); }
+.mrow.mob .chev { display: none; color: var(--muted); }
+.mrow.mob .avatar.mcheck { background: var(--accent); color: var(--accent-fg); width: 42px; height: 42px; }
+.mrow.mob .avatar.mcheck.small { width: 28px; height: 28px; }
+/* One UI: lästa brev gråa, inga prickar, inga bilder */
+.mstyle-oneui .mrow.mob:not(.unread) .mcard, .mstyle-glass .mrow.mob:not(.unread) .mcard { color: var(--muted); }
+.mstyle-oneui .mrow.mob .avatar:not(.mcheck), .mstyle-glass .mrow.mob .avatar:not(.mcheck), .mstyle-ios .mrow.mob .avatar:not(.mcheck) { display: none; }
+.mstyle-oneui .mrow.mob .mdot, .mstyle-glass .mrow.mob .mdot, .mstyle-material .mrow.mob .mdot { display: none; }
+.mstyle-oneui .mrow.mob .swipe-fg, .mstyle-glass .mrow.mob .swipe-fg { padding: 18px 22px 14px 40px; }
+.mstyle-oneui .mrow.mob .from { font-size: 1.36em; }
+.mstyle-glass .mrow.mob .swipe-fg { background: transparent; }
+/* Material */
+.mstyle-material .mrow.mob .swipe-fg { background: var(--list); padding: 14px 16px 12px 16px; }
+.mstyle-material .mrow.mob::after { display: none; }
+.mstyle-material .mrow.mob .avatar { margin-top: 2px; }
+/* iOS */
+.mstyle-ios .mrow.mob .swipe-fg { padding: 10px 14px 10px 28px; }
+.mstyle-ios .mrow.mob .mdot { margin: 8px 0 0 -18px; position: absolute; left: 26px; }
+.mstyle-ios .mrow.mob .chev { display: inline-flex; }
+.mstyle-ios .mrow.mob .from { font-weight: 700; font-size: 1.05em; color: var(--fg); }
+.mstyle-ios .mrow.mob .mstar { display: none; }
+.mstyle-ios .mrow.mob::after { left: 28px; right: 0; }
+
+/* Läsvy på mobil */
+.mobile .readpane { position: relative; }
+.mobile .mpos { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: .78em; color: var(--muted); background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 3px 10px; z-index: 3; pointer-events: none; opacity: .9; }
+.mobile .msg-actions { padding: 6px 6px; position: sticky; top: 0; z-index: 2; }
+.mobile .msg-actions button { padding: 9px; }
+.mobile .msg-head { padding: 16px 18px 14px; }
+.mobile .msg-head .subj { font-size: 1.45em; }
+.mstyle-oneui .readpane, .mstyle-oneui .composer { background: var(--bg); }
+.mstyle-oneui .readpane .msg-actions, .mstyle-oneui .readpane .msg-head { background: var(--bg); border: 0; }
+.mstyle-oneui .readpane .msg-body { background: var(--card); border-radius: var(--mradius); margin: 0 10px 20px; padding: 16px; }
+.mstyle-glass .readpane { background: var(--read); }
+.mobile .drawer { background: var(--side); }

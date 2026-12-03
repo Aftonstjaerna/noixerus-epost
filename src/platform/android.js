@@ -36,6 +36,7 @@ export async function androidPlatform() {
   };
 
   const info = await N.info();
+  let lastBars = '';
   return {
     name: 'Android',
     deviceName: info.device || 'Android',
@@ -80,7 +81,13 @@ export async function androidPlatform() {
     },
     notify: (title, body) => N.showNotification({ title, body }).catch(() => {}),
     requestCamera: () => N.requestCamera().catch(() => {}),
-    setThemeColor: (vars, dark) => N.setBars({ color: /^#/.test(vars.title) ? vars.title : /^#/.test(vars.accent) ? vars.accent : '#2563eb', dark }).catch(() => {}),
+    setThemeColor: (vars, dark) => {
+      const key = JSON.stringify([vars.title, vars.bg, vars.list, dark]);
+      if (key === lastBars) return; lastBars = key;
+      const pick = (...c) => c.find((x) => /^#[0-9a-f]{6}$/i.test(x || '')) || (dark ? '#000000' : '#ffffff');
+      return N.setBars({ color: pick(vars.title, vars.bg, vars.accent), bottom: pick(vars.list, vars.bg, vars.title), dark }).catch(() => {});
+    },
+    setFullscreen: (on) => N.setFullscreen({ on: !!on }).catch(() => {}),
     onFocusSync(fn) {
       document.addEventListener('visibilitychange', () => { if (!document.hidden) fn(); });
     },

@@ -97,6 +97,7 @@ function LayoutPage({ s, onSet }) {
       <Row label="Menyrad"><Sel k="menubar" s={s} onSet={onSet} opts={[['auto', 'Enligt tema'], ['on', 'Visa alltid'], ['off', 'Dölj']]} /></Row>
       <Row label="Statusrad"><Sel k="statusbar" s={s} onSet={onSet} opts={[['auto', 'Enligt tema'], ['on', 'Visa alltid'], ['off', 'Dölj']]} /></Row>
       {platform.window && platform.window.setFrame ? <Row label="Fönsterram" help="Egen ram gör att temat även styr titelraden. Kräver omstart."><Sel k="windowFrame" s={s} onSet={(p) => { onSet(p); platform.window.setFrame(p.windowFrame); }} opts={[['custom', 'Temats egen ram'], ['system', 'Operativsystemets ram']]} /></Row> : null}
+      {platform.setFullscreen ? <Row label="Fullskärm" help="Döljer statusraden med klockan så att appen går ända upp till kanten. Dra nedåt från kanten för att se statusraden tillfälligt."><Switch checked={s.fullscreen} onChange={(v) => { onSet({ fullscreen: v }); platform.setFullscreen(v); }} /></Row> : null}
       <h3>Storlekar</h3>
       <Row label="Mappanelens bredd"><Num k="folderWidth" s={s} onSet={onSet} min={120} max={600} unit="px" /></Row>
       <Row label="Listans bredd (tre kolumner)"><Num k="listWidth" s={s} onSet={onSet} min={200} max={1200} unit="px" /></Row>
@@ -190,6 +191,8 @@ function FolderPage({ s, onSet }) {
   );
 }
 
+const SWIPE_OPTS = [['read', 'Markera läst/oläst'], ['flag', 'Stjärnmärk'], ['archive', 'Arkivera'], ['delete', 'Ta bort'], ['junk', 'Skräppost'], ['none', 'Ingenting']];
+
 function ListPage({ s, onSet }) {
   const cols = s.columns;
   const move = (id, d) => { const i = cols.indexOf(id); const j = i + d; if (j < 0 || j >= cols.length) return; const c = [...cols]; [c[i], c[j]] = [c[j], c[i]]; onSet({ columns: c }); };
@@ -216,6 +219,11 @@ function ListPage({ s, onSet }) {
       <Row label="Markera som läst efter"><Sel k="markReadDelay" s={s} onSet={onSet} opts={[[0, 'Direkt'], [1, '1 sekund'], [2, '2 sekunder'], [5, '5 sekunder'], [-1, 'Aldrig automatiskt']]} /></Row>
       <Row label="Efter borttagning, visa"><Sel k="afterDelete" s={s} onSet={onSet} opts={[['next', 'Nästa brev'], ['prev', 'Föregående brev'], ['list', 'Ingenting (tillbaka till listan)']]} /></Row>
       <Row label="Fråga innan brev tas bort"><Tog k="confirmDelete" s={s} onSet={onSet} /></Row>
+      <h3>Svep (mobil och pekskärm)</h3>
+      <Row label="Svep åt höger på ett brev i listan"><Sel k="swipeRight" s={s} onSet={onSet} opts={SWIPE_OPTS} /></Row>
+      <Row label="Svep åt vänster på ett brev i listan"><Sel k="swipeLeft" s={s} onSet={onSet} opts={SWIPE_OPTS} /></Row>
+      <Row label="Svep åt sidan i ett öppet brev för att läsa nästa/föregående"><Tog k="swipeReader" s={s} onSet={onSet} /></Row>
+      <div class="muted" style={{ fontSize: '.86em' }}>Håll fingret på ett brev för att markera flera.</div>
     </>
   );
 }

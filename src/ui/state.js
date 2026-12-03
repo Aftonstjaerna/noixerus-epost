@@ -29,6 +29,7 @@ export const app = {
   drawer: false,
   menu: null,        // {x, y, items}
   mobile: false,
+  multi: false,     // flerval på mobil (långt tryck)
   v: 0,
 };
 
@@ -181,6 +182,7 @@ export async function setView(v, { keepSearch } = {}) {
   app.view = v;
   if (!keepSearch) { app.query = ''; app.serverHits = null; }
   app.selected = new Set();
+  app.multi = false;
   app.focus = null;
   app.openKey = null;
   app.mobileScreen = 'list';
@@ -260,6 +262,7 @@ function afterRemove(keys) {
   app.rows = app.rows.filter((m) => !keys.includes(m.key));
   app.messages = app.messages.filter((m) => !keys.includes(m.key));
   app.selected = new Set();
+  app.multi = false;
   if (s.afterDelete !== 'list' && app.rows.length && idx >= 0 && !app.mobile) {
     const n = app.rows[Math.min(s.afterDelete === 'prev' ? Math.max(0, idx - 1) : idx, app.rows.length - 1)];
     app.selected = new Set([n.key]); app.focus = n.key; app.anchor = n.key; openInPane(n.key);

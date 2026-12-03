@@ -28,6 +28,7 @@ const BASE_LIGHT = {
   colhead: '#f3f4f6', colheadFg: '#4b5563', unread: '#111827', flag: '#e11d48', link: '#2563eb',
   radius: '8px', face: '#e6e6e6', hi: '#ffffff', lo: '#a0a0a0', dk: '#404040',
   ic1: 'none', ic2: 'none', star: '#f59e0b', menu: '#ffffff', menuFg: '#1f2328',
+  pill: '#e9ecf2', fab: '', fabFg: '', card: '', mradius: '22px',
   font: SYS, fontList: SYS, fontMsg: SYS, size: '13px',
 };
 const BASE_DARK = {
@@ -39,7 +40,7 @@ const BASE_DARK = {
   tb: '#16181d', tbFg: '#e6e8eb', title: '#121418', titleFg: '#e6e8eb', titleIn: '#16181d',
   btn: '#252932', btnFg: '#e6e8eb', btnBorder: '#353a45', input: '#121418', inputFg: '#e6e8eb',
   colhead: '#1b1e24', colheadFg: '#9aa3af', unread: '#ffffff', flag: '#fb7185', link: '#93c5fd',
-  menu: '#22262e', menuFg: '#e6e8eb', star: '#fbbf24',
+  menu: '#22262e', menuFg: '#e6e8eb', star: '#fbbf24', pill: '#252932',
 };
 
 const WIN95 = {
@@ -192,7 +193,33 @@ export const THEMES = [
   ].map(([id, name, dark, v]) => ({ id, name, group: 'Moderna', chrome: 'modern', layout: 'three', listStyle: 'cards', toolbar: 'icons', dark, vars: (() => { const b = dark ? BASE_DARK : BASE_LIGHT; const fg = v.fg || b.fg; return { ...b, listAlt: v.list || b.list, selIn: dark ? '#33373f' : '#e4e7ec', listFg: fg, readFg: fg, sideFg: fg, tbFg: fg, btnFg: fg, inputFg: fg, menuFg: fg, titleFg: fg, read: v.list || b.read, hdr: v.list || b.hdr, ...v }; })() })),
 ];
 
-export const THEME_GROUPS = ['Noixerus', 'Apple Mail', 'Outlook', 'Hotmail', 'Eudora', 'Pegasus Mail', 'Thunderbird', 'Claws Mail', 'Klassiker', 'Moderna'];
+
+// ---------------- Mobil (moderna teman gjorda för telefonen) ----------------
+const ONEUI = '"SamsungOne", "Samsung Sans", "SamsungOneUI", Roboto, "Segoe UI", system-ui, sans-serif';
+const GSANS = '"Google Sans Text", "Google Sans", Roboto, "Segoe UI", system-ui, sans-serif';
+const mob = (id, name, mobile, dark, v) => {
+  const b = dark ? BASE_DARK : BASE_LIGHT;
+  const fg = v.fg || b.fg;
+  return { id, name, group: 'Mobil', chrome: 'modern', layout: 'three', listStyle: 'cards', toolbar: 'icons', dark, mobile,
+    vars: { ...b, listFg: fg, readFg: fg, sideFg: fg, tbFg: fg, btnFg: fg, inputFg: fg, menuFg: fg, titleFg: fg, listAlt: v.list || b.list, read: v.list || b.read, hdr: v.list || b.hdr, ...v } };
+};
+export const MOBILE_THEMES = [
+  mob('oneui-ljus', 'Samsung One UI', 'oneui', false, { bg: '#f2f2f5', side: '#f7f7f9', title: '#f2f2f5', tb: '#f2f2f5', list: '#fcfcfc', card: '#fcfcfc', read: '#fcfcfc', hdr: '#fcfcfc', fg: '#111111', muted: '#7b7b80', border: '#e4e4e8', accent: '#3e91ff', sel: '#3e91ff', selIn: '#e9eefb', sideSel: '#e3e8f5', sideSelFg: '#111', unread: '#000000', fab: '#ffffff', fabFg: '#111111', pill: '#e8e8ec', star: '#f2b705', radius: '16px', mradius: '28px', font: ONEUI, fontList: ONEUI, fontMsg: ONEUI, size: '15px' }),
+  mob('oneui-mork', 'Samsung One UI mörk', 'oneui', true, { bg: '#000000', side: '#0d0d0f', title: '#000000', tb: '#000000', list: '#17171a', card: '#17171a', read: '#000000', hdr: '#000000', fg: '#f4f4f6', muted: '#9a9aa0', border: '#2a2a2e', accent: '#5aa2ff', sel: '#2a3b5c', selIn: '#22232a', sideSel: '#1f2533', sideSelFg: '#fff', unread: '#ffffff', fab: '#252528', fabFg: '#ffffff', pill: '#1f1f22', input: '#1f1f22', menu: '#1f1f22', btn: '#1f1f22', radius: '16px', mradius: '28px', font: ONEUI, fontList: ONEUI, fontMsg: ONEUI, size: '15px' }),
+  mob('material-bla', 'Material You Blå', 'material', false, { bg: '#f6f8fc', side: '#f6f8fc', title: '#f6f8fc', tb: '#f6f8fc', list: '#f6f8fc', card: '#ffffff', read: '#ffffff', hdr: '#ffffff', fg: '#1f1f1f', muted: '#5f6368', border: '#e3e6ea', accent: '#0b57d0', sel: '#0b57d0', selIn: '#d3e3fd', sideSel: '#d3e3fd', sideSelFg: '#041e49', unread: '#1f1f1f', pill: '#e9eef6', fab: '#c2e7ff', fabFg: '#001d35', radius: '16px', mradius: '0px', font: GSANS, fontList: GSANS, fontMsg: GSANS, size: '15px' }),
+  mob('material-gron', 'Material You Grön', 'material', false, { bg: '#f5fbf3', side: '#f5fbf3', title: '#f5fbf3', tb: '#f5fbf3', list: '#f5fbf3', card: '#ffffff', read: '#ffffff', hdr: '#ffffff', fg: '#191d18', muted: '#5c6459', border: '#e0e7dc', accent: '#2c6a3f', sel: '#2c6a3f', selIn: '#cdebd0', sideSel: '#cdebd0', sideSelFg: '#0a2112', pill: '#e3ebe0', fab: '#b1f1c0', fabFg: '#00210c', radius: '16px', mradius: '0px', font: GSANS, fontList: GSANS, fontMsg: GSANS, size: '15px' }),
+  mob('material-rosa', 'Material You Rosa', 'material', false, { bg: '#fff8f8', side: '#fff8f8', title: '#fff8f8', tb: '#fff8f8', list: '#fff8f8', card: '#ffffff', read: '#ffffff', hdr: '#ffffff', fg: '#22191b', muted: '#6d5c60', border: '#f0e0e3', accent: '#9c4065', sel: '#9c4065', selIn: '#ffd9e3', sideSel: '#ffd9e3', sideSelFg: '#3e0021', pill: '#f7e6ea', fab: '#ffd9e3', fabFg: '#3e0021', radius: '16px', mradius: '0px', font: GSANS, fontList: GSANS, fontMsg: GSANS, size: '15px' }),
+  mob('material-lila-mork', 'Material You Lila mörk', 'material', true, { bg: '#141218', side: '#1d1b20', title: '#141218', tb: '#141218', list: '#141218', card: '#211f26', read: '#141218', hdr: '#141218', fg: '#e6e0e9', muted: '#cac4d0', border: '#2b2930', accent: '#d0bcff', accentFg: '#381e72', sel: '#4f378b', selIn: '#2b2930', sideSel: '#4a4458', sideSelFg: '#e8def8', unread: '#ffffff', pill: '#2b2930', input: '#2b2930', menu: '#2b2930', btn: '#2b2930', fab: '#4f378b', fabFg: '#eaddff', radius: '16px', mradius: '0px', font: GSANS, fontList: GSANS, fontMsg: GSANS, size: '15px' }),
+  mob('ios-ljus', 'iOS Mail', 'ios', false, { bg: '#ffffff', side: '#f2f2f7', title: '#ffffff', tb: '#f9f9f9', list: '#ffffff', card: '#ffffff', fg: '#000000', muted: '#8a8a8e', border: '#d8d8dc', accent: '#007aff', sel: '#007aff', selIn: '#e5e5ea', sideSel: '#007aff', sideSelFg: '#ffffff', unread: '#000000', pill: '#eeeeef', radius: '10px', mradius: '0px', font: MAC, fontList: MAC, fontMsg: MAC, size: '16px' }),
+  mob('ios-mork', 'iOS Mail mörk', 'ios', true, { bg: '#000000', side: '#1c1c1e', title: '#000000', tb: '#121212', list: '#000000', card: '#000000', read: '#000000', hdr: '#000000', fg: '#ffffff', muted: '#8d8d93', border: '#38383a', accent: '#0a84ff', accentFg: '#ffffff', sel: '#0a84ff', selIn: '#2c2c2e', sideSel: '#0a84ff', sideSelFg: '#ffffff', unread: '#ffffff', pill: '#1c1c1e', input: '#1c1c1e', menu: '#1c1c1e', btn: '#1c1c1e', radius: '10px', mradius: '0px', font: MAC, fontList: MAC, fontMsg: MAC, size: '16px' }),
+  mob('oled-svart', 'OLED Svart', 'oneui', true, { bg: '#000000', side: '#000000', title: '#000000', tb: '#000000', list: '#0b0b0b', card: '#0b0b0b', read: '#000000', hdr: '#000000', fg: '#eaeaea', muted: '#8c8c8c', border: '#1c1c1c', accent: '#00e5ff', accentFg: '#001014', sel: '#003a42', selIn: '#111', sideSel: '#062a30', sideSelFg: '#bff8ff', unread: '#ffffff', fab: '#00e5ff', fabFg: '#001014', pill: '#141414', input: '#141414', menu: '#141414', btn: '#141414', star: '#00e5ff', radius: '16px', mradius: '24px', size: '15px' }),
+  mob('glas-aurora', 'Glas Aurora', 'glass', false, { bg: 'linear-gradient(165deg,#6a5cff 0%,#22c1c3 55%,#a8f0c6 100%)', side: 'rgba(255,255,255,0.86)', title: 'transparent', tb: 'rgba(255,255,255,0.4)', list: 'rgba(255,255,255,0.80)', card: 'rgba(255,255,255,0.80)', read: '#ffffff', hdr: '#ffffff', fg: '#151a2d', muted: '#56607a', border: 'rgba(21,26,45,0.10)', accent: '#5b4bff', sel: '#5b4bff', selIn: 'rgba(91,75,255,0.14)', sideSel: 'rgba(91,75,255,0.16)', sideSelFg: '#20146b', pill: 'rgba(255,255,255,0.7)', fab: '#ffffff', fabFg: '#5b4bff', radius: '16px', mradius: '28px', size: '15px' }),
+  mob('glas-natt', 'Glas Natt', 'glass', true, { bg: 'linear-gradient(165deg,#0f0c29 0%,#302b63 55%,#24243e 100%)', side: 'rgba(20,18,40,0.92)', title: 'transparent', tb: 'rgba(0,0,0,0.25)', list: 'rgba(255,255,255,0.08)', card: 'rgba(255,255,255,0.08)', read: '#15132a', hdr: '#15132a', fg: '#f1efff', muted: '#a9a4d6', border: 'rgba(255,255,255,0.10)', accent: '#a78bfa', accentFg: '#1b1240', sel: '#5b45c9', selIn: 'rgba(167,139,250,0.18)', sideSel: 'rgba(167,139,250,0.22)', sideSelFg: '#fff', unread: '#ffffff', pill: 'rgba(255,255,255,0.12)', input: '#1f1b3d', menu: '#1f1b3d', btn: '#26224a', fab: '#a78bfa', fabFg: '#1b1240', radius: '16px', mradius: '28px', size: '15px' }),
+  mob('pastell', 'Pastell', 'oneui', false, { bg: '#fdf1e6', side: '#fff7ef', title: '#fdf1e6', tb: '#fdf1e6', list: '#ffffff', card: '#ffffff', read: '#fffdfb', hdr: '#fffdfb', fg: '#3a2a22', muted: '#9a8578', border: '#f1e1d4', accent: '#ff7a59', accentFg: '#ffffff', sel: '#ff7a59', selIn: '#ffe7dc', sideSel: '#ffe1d3', sideSelFg: '#5a2412', unread: '#2a1a12', pill: '#f6e5d8', fab: '#ff7a59', fabFg: '#ffffff', star: '#ff7a59', radius: '18px', mradius: '28px', size: '15px' }),
+];
+THEMES.unshift(...MOBILE_THEMES);
+
+export const THEME_GROUPS = ['Mobil', 'Noixerus', 'Apple Mail', 'Outlook', 'Hotmail', 'Eudora', 'Pegasus Mail', 'Thunderbird', 'Claws Mail', 'Klassiker', 'Moderna'];
 
 export function themeById(id) { return THEMES.find((t) => t.id === id) || THEMES[0]; }
 
@@ -204,6 +231,7 @@ const VAR_NAMES = {
   btn: '--btn', btnFg: '--btn-fg', btnBorder: '--btn-border', input: '--input', inputFg: '--input-fg', colhead: '--colhead', colheadFg: '--colhead-fg',
   unread: '--unread', flag: '--flag', link: '--link', radius: '--radius', face: '--face', hi: '--hi', lo: '--lo', dk: '--dk',
   ic1: '--ic1', ic2: '--ic2', star: '--star', menu: '--menu', menuFg: '--menu-fg',
+  pill: '--pill', fab: '--fab', fabFg: '--fab-fg', card: '--card', mradius: '--mradius',
   font: '--font', fontList: '--font-list', fontMsg: '--font-msg', size: '--size',
 };
 
@@ -218,5 +246,8 @@ export function themeCss(theme) {
   if (!theme.vars.menuFg) v.menuFg = v.fg;
   if (!theme.vars.colheadFg) v.colheadFg = v.muted;
   if (!theme.vars.hdr) v.hdr = v.read;
+  if (!v.fab) v.fab = v.accent;
+  if (!v.fabFg) v.fabFg = v.accentFg;
+  if (!v.card) v.card = v.list;
   return Object.entries(VAR_NAMES).map(([k, n]) => `${n}:${v[k]};`).join('');
 }

@@ -18,6 +18,7 @@ import android.provider.Settings;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.view.View;
 import android.view.Window;
 import android.webkit.MimeTypeMap;
 
@@ -476,15 +477,35 @@ public class NoixNativePlugin extends Plugin {
 
     @PluginMethod
     public void setBars(final PluginCall call) {
-        final String color = call.getString("color", "#2563eb");
+        final String color = call.getString("color", "#ffffff");
+        final String bottom = call.getString("bottom", color);
         getActivity().runOnUiThread(() -> {
             try {
-                int c = Color.parseColor(color);
+                int top = Color.parseColor(color);
+                int bot = Color.parseColor(bottom);
                 Window w = getActivity().getWindow();
-                w.setStatusBarColor(c);
-                double lum = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0;
-                new WindowInsetsControllerCompat(w, w.getDecorView()).setAppearanceLightStatusBars(lum > 0.6);
+                w.setStatusBarColor(top);
+                w.setNavigationBarColor(bot);
+                View content = getActivity().findViewById(android.R.id.content);
+                if (content != null) content.setBackgroundColor(bot);
+                WindowInsetsControllerCompat ic = new WindowInsetsControllerCompat(w, w.getDecorView());
+                ic.setAppearanceLightStatusBars(luminance(top) > 0.6);
+                ic.setAppearanceLightNavigationBars(luminance(bot) > 0.6);
             } catch (Exception ignored) {}
+            call.resolve();
+        });
+    }
+
+    private static double luminance(int c) {
+        return (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0;
+    }
+
+    @PluginMethod
+    public void setFullscreen(final PluginCall call) {
+        final boolean on = call.getBoolean("on", true);
+        getContext().getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean("fullscreen", on).apply();
+        getActivity().runOnUiThread(() -> {
+            if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).applySystemUi();
             call.resolve();
         });
     }

@@ -24,6 +24,12 @@ async function boot() {
   const messageKey = params.get('message');
   const root = document.getElementById('root');
 
+  if (platform.isMobile) {
+    let raw = {};
+    try { raw = JSON.parse(localStorage.getItem('noix.settings.v1') || '{}'); } catch (e) {}
+    if (!raw.theme) setSettings({ theme: 'oneui-ljus', themeLayout: true }, { silent: true });
+    if (platform.setFullscreen) platform.setFullscreen(getSettings().fullscreen !== false);
+  }
   if (!composeId && !messageKey) maybeSurprise();
   const s = getSettings();
   if (!s.deviceName) setSettings({ deviceName: platform.deviceName || 'Min enhet' }, { silent: true });

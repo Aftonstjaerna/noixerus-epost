@@ -13,6 +13,7 @@ export function rowHeight(style, s) {
   const base = { compact: 0.82, normal: 1, roomy: 1.22 }[s.density] || 1;
   const fs = s.sizeList || 13;
   if (style === 'table') return Math.round((fs * 1.55 + 6) * base);
+  if (style === 'mobile') { const f = s.sizeList || 15; return Math.round((f * 1.38 * (2 + Math.max(1, s.snippetLines || 1)) + 30) * base); }
   if (style === 'twoline') return Math.round((fs * 3.1 + 14) * base);
   const lines = s.snippetLines || 0;
   return Math.round((fs * (2.75 + lines * 1.33) + 20) * base);
@@ -235,6 +236,17 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
             const idx = first + i;
             const sel = app.selected.has(m.key);
             const unread = m._thread ? m._unreadInThread : !m.flags.includes('\\Seen');
+            if (style === 'mobile') {
+              return (
+                <div key={m.key} class={'mrow mob' + (sel && !app.mobile ? ' sel' : '') + (app.multi && sel ? ' msel' : '') + (unread ? ' unread' : '')} style={{ top: idx * rh + 'px', height: rh + 'px' }}
+                  {...swipeHandlers(m)}
+                  onClick={(e) => { if (Date.now() - lastSwipe < 450) return; if (app.multi) { toggleMulti(m.key); return; } const f = mail.getFolders(m.accountId).find((x) => x.path === m.folder); if (f && f.role === 'drafts') { draftFromExisting(m).then(openComposer).catch(errToast); return; } selectRow(m.key, {}); }}
+                  onContextMenu={(e) => { if (app.mobile) { e.preventDefault(); if (!app.multi) { app.multi = true; app.selected = new Set(); } toggleMulti(m.key); if (navigator.vibrate) try { navigator.vibrate(15); } catch (x) {} } else messageMenu(e, m); }}>
+                  <SwipeBg />
+                  <div class="swipe-fg"><MobileRow m={m} s={s} /></div>
+                </div>
+              );
+            }
             return (
               <div key={m.key} class={'mrow' + (sel ? ' sel' : '') + (unread ? ' unread' : '') + (idx % 2 ? ' alt' : '')} style={{ top: idx * rh + 'px', height: rh + 'px' }}
                 draggable onDragStart={(e) => { if (!app.selected.has(m.key)) selectRow(m.key, {}); e.dataTransfer.setData('noix/keys', JSON.stringify([...app.selected])); e.dataTransfer.effectAllowed = 'copyMove'; }}
@@ -262,6 +274,143 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+// ---------- Mobil: rad med svep ----------
+export const SWIPE_ACTIONS = {
+  read: { label: 'Läst/oläst', icon: 'read', color: '#3e7bfa' },
+  flag: { label: 'Stjärna', icon: 'star', color: '#f5a623' },
+  archive: { label: 'Arkivera', icon: 'archive', color: '#22a06b' },
+  delete: { label: 'Ta bort', icon: 'trash', color: '#e5484d' },
+  junk: { label: 'Skräppost', icon: 'junk', color: '#8d6e63' },
+  none: null,
+};
+let swipe = null;
+let lastSwipe = 0;
+
+export function toggleMulti(key) {
+  const sel = new Set(app.selected);
+  sel.has(key) ? sel.delete(key) : sel.add(key);
+  app.selected = sel;
+  if (!sel.size) app.multi = false;
+  bump();
+}
+
+function doSwipeAction(kind, m) {
+  const msgs = m._thread || [m];
+  if (kind === 'read') return actions.setRead(msgs, !msgs.every((x) => x.flags.includes('\\Seen')));
+  if (kind === 'flag') return actions.toggleFlag(msgs);
+  if (kind === 'archive') return actions.archive(msgs);
+  if (kind === 'delete') return actions.deleteSel(msgs);
+  if (kind === 'junk') return actions.junk(msgs);
+}
+
+function swipeHandlers(m) {
+  return {
+    onPointerDown(e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      swipe = { key: m.key, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, active: false, el: e.currentTarget };
+    },
+    onPointerMove(e) {
+      const sw = swipe;
+      if (!sw || sw.id !== e.pointerId || sw.key !== m.key) return;
+      const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+      if (!sw.active) {
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          const s = getSettings();
+          const kind = dx > 0 ? s.swipeRight : s.swipeLeft;
+          if (!SWIPE_ACTIONS[kind]) { swipe = null; return; }
+          sw.active = true;
+          sw.kind = kind;
+          try { sw.el.setPointerCapture(e.pointerId); } catch (x) {}
+          sw.fg = sw.el.querySelector('.swipe-fg');
+          sw.fg.style.transition = 'none';
+        } else if (Math.abs(dy) > 12) { swipe = null; return; }
+      }
+      if (!sw.active) return;
+      const s = getSettings();
+      const kind = dx > 0 ? s.swipeRight : s.swipeLeft;
+      const a = SWIPE_ACTIONS[kind];
+      sw.kind = kind;
+      sw.dx = a ? dx : dx * 0.15;
+      sw.el.dataset.dir = dx > 0 ? 'right' : 'left';
+      const bg = sw.el.querySelector('.swipe-bg');
+      if (a) {
+        bg.style.background = a.color;
+        bg.dataset.kind = kind;
+        bg.querySelector('.sb-label').textContent = kind === 'read' ? (m.flags.includes('\\Seen') ? 'Oläst' : 'Läst') : kind === 'flag' ? (m.flags.includes('\\Flagged') ? 'Ta bort stjärna' : 'Stjärna') : a.label;
+        bg.classList.toggle('armed', Math.abs(dx) > Math.max(80, sw.el.clientWidth * 0.28));
+      }
+      sw.fg.style.transform = `translateX(${sw.dx}px)`;
+      e.preventDefault();
+    },
+    onPointerUp(e) { endSwipe(m, false); },
+    onPointerCancel(e) { endSwipe(m, true); },
+  };
+}
+
+function endSwipe(m, cancelled) {
+  const sw = swipe;
+  swipe = null;
+  if (!sw || !sw.active) return;
+  lastSwipe = Date.now();
+  const w = sw.el.clientWidth;
+  const go = !cancelled && SWIPE_ACTIONS[sw.kind] && Math.abs(sw.dx) > Math.max(80, w * 0.28);
+  sw.fg.style.transition = 'transform .22s ease';
+  if (go && (sw.kind === 'archive' || sw.kind === 'delete' || sw.kind === 'junk')) {
+    sw.fg.style.transform = `translateX(${sw.dx > 0 ? w : -w}px)`;
+    setTimeout(() => doSwipeAction(sw.kind, m), 200);
+  } else {
+    sw.fg.style.transform = 'translateX(0)';
+    if (go) { if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) {} doSwipeAction(sw.kind, m); }
+  }
+  setTimeout(() => { if (sw.el) { delete sw.el.dataset.dir; const bg = sw.el.querySelector('.swipe-bg'); if (bg) bg.classList.remove('armed'); } }, 240);
+}
+
+function SwipeBg() {
+  return (
+    <div class="swipe-bg">
+      <span class="sb-in">
+        {Object.entries(SWIPE_ACTIONS).filter(([, a]) => a).map(([k, a]) => <span class={'sb-ic sb-' + k}><Icon name={a.icon} size={22} /></span>)}
+        <span class="sb-label" />
+      </span>
+    </div>
+  );
+}
+
+function MobileRow({ m, s }) {
+  const unread = m._thread ? m._unreadInThread : !m.flags.includes('\\Seen');
+  const flagged = (m._thread || [m]).some((x) => x.flags.includes('\\Flagged'));
+  const acc = getAccount(m.accountId);
+  const multiAcc = getAccounts().length > 1 && app.view.kind !== 'folder';
+  const f = mail.getFolders(m.accountId).find((x) => x.path === m.folder);
+  const isSent = f && (f.role === 'sent' || f.role === 'drafts');
+  const who = isSent ? 'Till: ' + ((m.to || []).map((a) => a.name || a.address).join(', ') || '–') : m.fromName || m.fromAddr || '(okänd)';
+  const msel = app.multi && app.selected.has(m.key);
+  return (
+    <>
+      {s.showAccountColor && multiAcc && acc ? <div class="accbar" style={{ background: acc.color || colorFor(acc.email) }} /> : null}
+      <div class={'mdot' + (unread ? ' on' : '')} />
+      {s.showAvatars ? (msel ? <div class="avatar mcheck"><Icon name="check" size={20} /></div> : <Avatar name={isSent ? (m.to && m.to[0] && m.to[0].name) : m.fromName} addr={isSent ? (m.to && m.to[0] && m.to[0].address) : m.fromAddr} size={42} />) : msel ? <div class="avatar mcheck small"><Icon name="check" size={16} /></div> : null}
+      <div class="mcard">
+        <div class="l1">
+          <span class="from">{who}</span>
+          {m._thread ? <span class="tcount">{m._thread.length}</span> : null}
+          {m.flags.includes('\\Answered') ? <Icon name="reply" size={15} className="mi-ic" /> : null}
+          {m.hasAtt ? <Icon name="attach" size={16} className="mi-ic" /> : null}
+          <span class="dt">{fmtDate(m.date)}</span>
+          <span class="chev"><Icon name="chevronRight" size={14} /></span>
+        </div>
+        <div class="subj">{m.priority === 'high' ? <b style={{ color: 'var(--flag)' }}>! </b> : null}{m.subject || '(inget ämne)'}</div>
+        <div class="l3">
+          <div class="snip" style={{ WebkitLineClamp: Math.max(1, s.snippetLines || 1) }}>{m.snippet || ' '}</div>
+          <button class={'mstar' + (flagged ? ' on' : '')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); actions.toggleFlag(m._thread || [m]); }}>
+            <Icon name={flagged ? 'starFill' : 'star'} size={26} />
+          </button>
+        </div>
+      </div>
+    </>
   );
 }
 

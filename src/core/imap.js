@@ -150,7 +150,7 @@ export class ImapClient {
     }
     await this.login();
     try {
-      if (this.caps.has('ID')) await this.cmd(['ID ("name" "Noixerus E-post" "version" "0.6")']);
+      if (this.caps.has('ID')) await this.cmd(['ID ("name" "Noixerus E-post" "version" "0.7")']);
     } catch (e) {}
     return this;
   }

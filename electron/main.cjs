@@ -7,7 +7,18 @@ const net = require('net');
 const tls = require('tls');
 
 app.setName('Noixerus E-post');
-if (process.platform === 'win32') app.setAppUserModelId('se.noixerus.epost');
+// Windows: appens identitet (AppUserModelID). Varje fönster får dessutom ikon, namn och startkommando
+// inbyggda (setAppDetails), så att aktivitetsfältet, docka-program och fästa genvägar alltid hittar
+// Noixerus-ikonen – även för den portabla versionen som saknar genväg i Start-menyn.
+const AUMID = 'se.noixerus.epost';
+const EXE = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+if (process.platform === 'win32') app.setAppUserModelId(AUMID);
+function winDetails(win) {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  try {
+    win.setAppDetails({ appId: AUMID, appIconPath: process.execPath, appIconIndex: 0, relaunchCommand: `"${EXE}"`, relaunchDisplayName: 'Noixerus E-post' });
+  } catch (e) {}
+}
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) { app.quit(); }
@@ -16,7 +27,7 @@ const cfgPath = () => path.join(app.getPath('userData'), 'fonster.json');
 function readCfg() { try { return JSON.parse(fs.readFileSync(cfgPath(), 'utf8')); } catch (e) { return {}; } }
 function writeCfg(c) { try { fs.writeFileSync(cfgPath(), JSON.stringify(c)); } catch (e) {} }
 
-const ICON = path.join(__dirname, '..', 'dist', 'icon.png');
+const ICON = path.join(__dirname, '..', 'dist', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 let mainWin = null;
 let pendingMailto = null;
 
@@ -44,6 +55,7 @@ function createWindow(query, opts = {}) {
       spellcheck: true,
     },
   });
+  winDetails(win);
   if (isMain && cfg.maximized) win.maximize();
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { query: query || {} });
   win.once('ready-to-show', () => win.show());

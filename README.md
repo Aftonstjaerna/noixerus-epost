@@ -1,4 +1,4 @@
-# Noixerus E-post 0.4
+# Noixerus E-post 0.5
 
 Ett e-postprogram för **Windows 11**, **macOS (Apple Silicon)** och **Android**. Det gör bara e-post: inga kalendrar och inga chattar.
 
@@ -105,5 +105,6 @@ Det enklaste sättet att få alla tre plattformarna är att lägga projektet i e
 ## Versioner
 - **0.3** (2026-12-05): nytt sökindex för alla brev (även de som bara fanns på servern), sökning medan du skriver med markerade träffar, automatisk serversökning, animationer och modern finish även på klassiska teman, dra-för-att-uppdatera, snabbare listor.
 - **0.4** (2026-12-05): riktig typsnittsväljare med förhandsvisning (22 inbyggda typsnitt + systemets), storleksreglage, större standardtext i alla teman, luftigare inställningar på mobilen, 16 nya toppmoderna teman och 10 smakfulla neonteman med diskret glöd.
+- **0.5** (2026-12-05): blixtsnabb öppning av brev – egen snabb serveranslutning som aldrig väntar på synk/indexering, förhämtning av brevet man pekar på och grannbreven, brev hålls tolkade i minnet, inget omladdning när brevet markeras som läst.
 - **0.2** (2026-12-03): mobiltema i Samsungs stil och 11 andra mobilteman, svep mellan brev och i listan, flerval med långt tryck, fullskärm på Android.
 - **0.1** (2026-12-03): första versionen.

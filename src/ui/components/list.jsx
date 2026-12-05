@@ -4,6 +4,13 @@ import { app, bump, selectRow, openMenu, actions, viewTitle, refreshList, moveFo
 import { getSettings, setSettings, COLUMNS, baseTextPx } from '../settings.js';
 import { getAccount, getAccounts, isGmail } from '../../core/accounts.js';
 import { mail, ROLE_NAMES } from '../../core/mail.js';
+let hoverT = null;
+// lägg till förhämtning vid första beröring utan att ta bort svephanteringen
+function withPrefetch(h, m) {
+  const pd = h.onPointerDown, ts = h.onTouchStart;
+  const pre = () => mail.prefetch(m._thread || [m]);
+  return { ...h, onPointerDown: (e) => { pre(); if (pd) return pd(e); }, ...(ts ? { onTouchStart: (e) => { pre(); return ts(e); } } : {}) };
+}
 import { platform } from '../../core/platform.js';
 import { fmtDate, fmtSize, colorFor, modKey } from '../util.js';
 import { Avatar, Hl } from './common.jsx';
@@ -282,7 +289,7 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
             if (style === 'mobile') {
               return (
                 <div key={m.key} class={'mrow mob' + (sel && !app.mobile ? ' sel' : '') + (app.multi && sel ? ' msel' : '') + (unread ? ' unread' : '')} style={{ top: idx * rh + 'px', height: rh + 'px' }}
-                  {...swipeHandlers(m)}
+                  {...withPrefetch(swipeHandlers(m), m)}
                   onClick={(e) => { if (Date.now() - lastSwipe < 450) return; if (app.multi) { toggleMulti(m.key); return; } const f = mail.getFolders(m.accountId).find((x) => x.path === m.folder); if (f && f.role === 'drafts') { draftFromExisting(m).then(openComposer).catch(errToast); return; } selectRow(m.key, {}); }}
                   onContextMenu={(e) => { if (app.mobile) { e.preventDefault(); if (!app.multi) { app.multi = true; app.selected = new Set(); } toggleMulti(m.key); if (navigator.vibrate) try { navigator.vibrate(15); } catch (x) {} } else messageMenu(e, m); }}>
                   <SwipeBg />
@@ -294,6 +301,7 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
               <div key={m.key} class={'mrow' + (sel ? ' sel' : '') + (unread ? ' unread' : '') + (idx % 2 ? ' alt' : '')} style={{ top: idx * rh + 'px', height: rh + 'px' }}
                 draggable onDragStart={(e) => { if (!app.selected.has(m.key)) selectRow(m.key, {}); e.dataTransfer.setData('noix/keys', JSON.stringify([...app.selected])); e.dataTransfer.effectAllowed = 'copyMove'; }}
                 onMouseDown={(e) => { if (e.button === 0) selectRow(m.key, e); }}
+                onMouseEnter={() => { clearTimeout(hoverT); hoverT = setTimeout(() => mail.prefetch(m._thread || [m]), 120); }}
                 onDblClick={() => {
                   const f = mail.getFolders(m.accountId).find((x) => x.path === m.folder);
                   if (f && f.role === 'drafts') { draftFromExisting(m).then(openComposer).catch(errToast); return; }

@@ -300,29 +300,53 @@ function useSwipeNav(paneRef, messageKey, enabled) {
 
 export function MessageView({ messageKey, onClose, standalone, swipe, enter }) {
   const paneRef = useRef();
-  const [state, setState] = useState({ loading: true });
   const row = rowByKey(messageKey);
   const thread = row && row._thread ? [...row._thread].sort((a, b) => a.date - b.date) : null;
   const [expanded, setExpanded] = useState({});
+  // Synkront från minnescachen: redan förhämtade brev visas i samma bildruta, utan laddningsskelett
+  const fromCache = () => {
+    const m = row;
+    if (!m) return null;
+    const list = thread || [m];
+    const out = [];
+    for (const x of list) {
+      const exp = x.key === messageKey || !x.flags.includes('\\Seen') || x === list[list.length - 1];
+      let parsed = null;
+      if (exp || !thread) { const c = mail.cachedMessage(x.key); if (!c) return null; parsed = c.parsed; }
+      out.push({ m: x, parsed });
+    }
+    return { items: out, m, key: messageKey };
+  };
+  const [state0, setState] = useState(() => fromCache() || { loading: true, key: messageKey });
+  // Byte av brev: använd cachen direkt i renderingen i stället för att vänta på effekten
+  let state = state0;
+  if (state0.key !== messageKey) state = fromCache() || { loading: true, key: messageKey };
 
   useEffect(() => {
     let alive = true;
-    setState({ loading: true });
-    (async () => {
-      try {
-        const m = row ? row : await store.getMessage(messageKey);
-        if (!m) throw new Error('Brevet finns inte längre.');
-        const list = thread || [m];
-        const out = [];
-        for (const x of list) {
-          const exp = x.key === messageKey || !x.flags.includes('\\Seen') || x === list[list.length - 1];
-          out.push({ m: x, parsed: exp || !thread ? (await mail.openMessage(x)).parsed : null });
-        }
-        if (alive) setState({ items: out, m });
-      } catch (e) { if (alive) setState({ error: e.message }); }
-    })();
-    return () => { alive = false; };
-  }, [messageKey, row && row.flags.join(), row && row._thread && row._thread.length]);
+    const hit = fromCache();
+    if (hit) setState(hit);
+    else {
+      setState({ loading: true, key: messageKey });
+      (async () => {
+        try {
+          const m = row ? row : await store.getMessage(messageKey);
+          if (!m) throw new Error('Brevet finns inte längre.');
+          const list = thread || [m];
+          const out = await Promise.all(list.map(async (x) => {
+            const exp = x.key === messageKey || !x.flags.includes('\\Seen') || x === list[list.length - 1];
+            return { m: x, parsed: exp || !thread ? (await mail.openMessage(x)).parsed : null };
+          }));
+          if (alive) setState({ items: out, m, key: messageKey });
+        } catch (e) { if (alive) setState({ error: e.message, key: messageKey }); }
+      })();
+    }
+    // förhämta grannarna så att svep/pil till nästa brev blir direkt
+    const near = [];
+    for (const d of [1, -1, 2, -2, 3]) { const n = neighbor(messageKey, d); if (n) near.push(...(n._thread || [n])); }
+    const t = setTimeout(() => mail.prefetch(near), 30);
+    return () => { alive = false; clearTimeout(t); };
+  }, [messageKey, row && row._thread && row._thread.length]);
 
   useSwipeNav(paneRef, messageKey, swipe && !state.loading);
   const cls = 'pane readpane grow' + (enter ? ' enter' : '');

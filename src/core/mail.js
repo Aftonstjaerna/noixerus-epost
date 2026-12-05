@@ -48,6 +48,8 @@ export const POP_FOLDERS = [
   { path: 'Papperskorg', name: 'Papperskorg', role: 'trash' },
 ];
 
+const FAST = '#snabb';
+
 class MailService extends Emitter {
   constructor() {
     super();
@@ -72,6 +74,9 @@ class MailService extends Emitter {
   }
 
   // Seriekörning per konto så att två synkar inte krockar
+  bodyCache = new Map();
+  inflight = new Map();
+
   async lock(id, fn) {
     const prev = this.locks.get(id) || Promise.resolve();
     const p = prev.then(fn, fn);
@@ -97,8 +102,9 @@ class MailService extends Emitter {
     return { user: forSmtp ? acc.smtp.user || acc.incoming.user || acc.email : acc.incoming.user || acc.email, pass: s.pass };
   }
 
-  async imap(acc) {
-    let p = this.clients.get(acc.id);
+  async imap(acc, slot = '') {
+    const ck = acc.id + slot;
+    let p = this.clients.get(ck);
     if (p) {
       try { const c = await p; if (c.connected) return c; } catch (e) {}
     }
@@ -108,24 +114,28 @@ class MailService extends Emitter {
       await c.connect();
       return c;
     })();
-    this.clients.set(acc.id, p);
-    try { return await p; } catch (e) { this.clients.delete(acc.id); throw e; }
+    this.clients.set(ck, p);
+    try { return await p; } catch (e) { this.clients.delete(ck); throw e; }
   }
 
   async disconnect(id) {
-    const p = this.clients.get(id);
-    this.clients.delete(id);
-    if (p) try { (await p).logout(); } catch (e) {}
+    for (const k of [id, id + FAST]) {
+      const p = this.clients.get(k);
+      this.clients.delete(k);
+      if (p) try { (await p).logout(); } catch (e) {}
+    }
   }
 
   // Kör fn(client) och försök igen en gång med ny anslutning om den gamla dött
-  async withImap(acc, fn) {
+  async withImap(acc, fn, slot = '') {
     try {
-      return await fn(await this.imap(acc));
+      return await fn(await this.imap(acc, slot));
     } catch (e) {
       if (e && (e.status === 'NO' || e.status === 'BAD') ) throw e;
-      await this.disconnect(acc.id);
-      return fn(await this.imap(acc));
+      const ck = acc.id + slot;
+      const p = this.clients.get(ck); this.clients.delete(ck);
+      if (p) try { (await p).logout(); } catch (e2) {}
+      return fn(await this.imap(acc, slot));
     }
   }
 
@@ -348,9 +358,9 @@ class MailService extends Emitter {
     }
   }
 
-  async enrich(m, raw, partial) {
+  async enrich(m, raw, partial, parsed) {
     try {
-      const p = await parseMessage(raw);
+      const p = parsed || await parseMessage(raw);
       const text = p.text || htmlToText(p.html);
       m.snippet = makeSnippet(text);
       m.text = text.slice(0, 60000);
@@ -362,25 +372,81 @@ class MailService extends Emitter {
     return m;
   }
 
-  // Hämtar råbrevet (från cache eller server) och tolkar det
-  async openMessage(m) {
-    let raw = await store.getBody(m.key);
-    if (!raw) {
-      const acc = getAccount(m.accountId);
-      if (!acc || acc.type === 'pop3') throw new Error('Brevet finns inte lokalt.');
-      const got = await this.lock(acc.id, () => this.withImap(acc, async (c) => {
-        await c.select(m.folder);
-        return c.fetch(String(m.uid), 'UID BODY.PEEK[]');
-      }));
-      raw = got[0] && got[0].source;
-      if (!raw) throw new Error('Kunde inte hämta brevet – det kan ha flyttats eller tagits bort.');
-      await store.putBody(m.key, raw);
-      const upd = await this.enrich({ ...m }, raw);
-      await store.putMessages([upd]);
-      Object.assign(m, upd);
+  // Hämtar råbrevet (minne → lokal databas → server) och tolkar det.
+  // Brev hämtas över en egen snabb anslutning så att de aldrig behöver vänta på synk/indexering.
+  cachedMessage(key) {
+    const c = this.bodyCache.get(key);
+    if (!c || c.then) return null;
+    this.bodyCache.delete(key); this.bodyCache.set(key, c); // LRU
+    return c;
+  }
+
+  _cache(key, val) {
+    this.bodyCache.set(key, val);
+    while (this.bodyCache.size > 60) this.bodyCache.delete(this.bodyCache.keys().next().value);
+  }
+
+  openMessage(m) {
+    const hit = this.bodyCache.get(m.key);
+    if (hit) return hit.then ? hit : Promise.resolve(hit);
+    const p = (async () => {
+      let raw = await store.getBody(m.key);
+      if (!raw) {
+        await this.loadBodies([m], true);
+        raw = await store.getBody(m.key);
+        if (!raw) throw new Error('Kunde inte hämta brevet – det kan ha flyttats eller tagits bort.');
+      }
+      const parsed = await parseMessage(raw);
+      const out = { raw, parsed };
+      this._cache(m.key, out);
+      return out;
+    })();
+    this.bodyCache.set(m.key, p);
+    p.catch(() => { if (this.bodyCache.get(m.key) === p) this.bodyCache.delete(m.key); });
+    return p;
+  }
+
+  // Hämtar flera brev i ett enda FETCH per mapp och sparar dem lokalt
+  async loadBodies(msgs, urgent) {
+    const have = await store.hasBodies(msgs.map((m) => m.key));
+    const need = msgs.filter((m) => !have.has(m.key) && !this.inflight.has(m.key));
+    const waits = msgs.filter((m) => this.inflight.has(m.key)).map((m) => this.inflight.get(m.key));
+    for (const g of this.groupByBox(need)) {
+      if (g.acc.type === 'pop3') continue;
+      const byUid = new Map(g.msgs.map((m) => [Number(m.uid), m]));
+      const run = () => this.lock(g.acc.id + FAST, () => this.withImap(g.acc, async (c) => {
+        await c.select(g.folder, true);
+        const got = await c.fetch([...byUid.keys()].join(','), 'UID BODY.PEEK[]');
+        const upd = [];
+        for (const f of got) {
+          const m = byUid.get(Number(f.uid));
+          if (!m || !f.source) continue;
+          await store.putBody(m.key, f.source);
+          if (m.bodyState !== 1) {
+            const parsed = await parseMessage(f.source).catch(() => null);
+            const u = await this.enrich({ ...m }, f.source, false, parsed);
+            upd.push(u); Object.assign(m, { snippet: u.snippet, hasAtt: u.hasAtt, attNames: u.attNames, bodyState: 1 });
+            if (parsed && !this.bodyCache.has(m.key)) this._cache(m.key, { raw: f.source, parsed });
+          }
+        }
+        if (upd.length) await store.putMessages(upd);
+      }, FAST));
+      const p = run();
+      for (const m of g.msgs) this.inflight.set(m.key, p);
+      p.finally(() => { for (const m of g.msgs) if (this.inflight.get(m.key) === p) this.inflight.delete(m.key); }).catch(() => {});
+      waits.push(p);
     }
-    const parsed = await parseMessage(raw);
-    return { raw, parsed };
+    if (urgent) await Promise.all(waits);
+    else await Promise.allSettled(waits);
+  }
+
+  // Förhämtar och förtolkar brev runt det man läser, så nästa/föregående öppnas direkt
+  prefetch(msgs) {
+    const list = msgs.filter((m) => m && !this.bodyCache.has(m.key) && (!m.size || m.size < 3_000_000));
+    if (!list.length) return;
+    this.loadBodies(list, false).then(() => {
+      for (const m of list) this.openMessage(m).catch(() => {});
+    }).catch(() => {});
   }
 
   // ---------- Åtgärder ----------

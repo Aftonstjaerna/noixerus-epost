@@ -133,6 +133,13 @@ export const store = {
   async putBody(key, raw) {
     await tx(['bodies'], 'readwrite', (t) => t.objectStore('bodies').put({ key, raw }));
   },
+  // Vilka av nycklarna har redan sparat råbrev? (en transaktion)
+  async hasBodies(keys) {
+    const out = new Set();
+    if (!keys.length) return out;
+    await tx(['bodies'], 'readonly', (t) => Promise.all(keys.map((k) => req(t.objectStore('bodies').count(k)).then((n) => { if (n) out.add(k); }))));
+    return out;
+  },
   async getBody(key) {
     const r = await tx(['bodies'], 'readonly', (t) => req(t.objectStore('bodies').get(key)));
     return r ? r.raw : null;

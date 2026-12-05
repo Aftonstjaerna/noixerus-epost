@@ -224,7 +224,15 @@ export async function refreshList() {
   const keys = new Set(app.rows.map((m) => m.key));
   app.selected = new Set([...app.selected].filter((k) => keys.has(k)));
   bump();
+  // förhämta de översta breven i listan i bakgrunden så att de öppnas direkt
+  clearTimeout(prefetchTimer);
+  if (!app.query) prefetchTimer = setTimeout(() => {
+    const top = [];
+    for (const r of app.rows.slice(0, 12)) top.push(...(r._thread ? r._thread.slice(-2) : [r]));
+    mail.prefetch(top);
+  }, 700);
 }
+let prefetchTimer = null;
 
 export async function setView(v, { keepSearch } = {}) {
   app.view = v;

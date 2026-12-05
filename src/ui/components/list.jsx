@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { Component } from 'preact';
 import { Icon } from '../icons.jsx';
 import { app, bump, selectRow, openMenu, actions, viewTitle, refreshList, moveFocus, selectedMessages, openInPane, errToast } from '../state.js';
 import { chromeScroll } from '../state.js';
@@ -15,6 +16,7 @@ function withPrefetch(h, m) {
 import { platform } from '../../core/platform.js';
 import { fmtDate, fmtSize, colorFor, modKey } from '../util.js';
 import { Avatar, Hl } from './common.jsx';
+import { sidebarMode, setSidebarMode } from './sidebar.jsx';
 import { replyDraft, openComposer, draftFromExisting } from '../compose.js';
 
 export function rowHeight(style, s) {
@@ -81,7 +83,7 @@ export function messageMenu(e, m) {
 }
 
 function Columns({ cols, s }) {
-  const widths = { ...Object.fromEntries(COLUMNS.map((c) => [c.id, c.width])), ...s.colWidths };
+  const widths = colWidthsFor(s.colWidths);
   const sortClick = (id) => {
     const by = { from: 'from', to: 'to', subject: 'subject', date: 'date', size: 'size', account: 'account', folder: 'folder', flag: 'flag', unread: 'unread', att: 'att' }[id];
     if (!by) return;
@@ -170,10 +172,44 @@ function CardRow({ m, s, style }) {
   );
 }
 
+// Ritar bara om en rad när något som syns i den har ändrats (inte när man bara skrollar)
+class Memo extends Component {
+  shouldComponentUpdate(n) {
+    const o = this.props;
+    return n.v !== o.v || n.m !== o.m || n.k !== o.k || n.s !== o.s || n.style !== o.style || n.cols !== o.cols || n.widths !== o.widths;
+  }
+  render({ render: R, ...p }) { return <R {...p} />; }
+}
+const rowSig = (m, sel) => m.flags.join(',') + '|' + (m._unreadInThread || 0) + '|' + (sel ? 1 : 0) + '|' + (m.snippet ? m.snippet.length : 0);
+
+let widthMemo = { src: undefined, w: null };
+function colWidthsFor(cw) {
+  if (widthMemo.w && widthMemo.src === cw) return widthMemo.w;
+  widthMemo = { src: cw, w: { ...Object.fromEntries(COLUMNS.map((c) => [c.id, c.width])), ...cw } };
+  return widthMemo.w;
+}
+let unreadMemo = { arr: null, v: -1, n: 0 };
+function unreadCount(arr, v) {
+  if (unreadMemo.arr === arr && unreadMemo.v === v) return unreadMemo.n;
+  let n = 0;
+  for (let i = 0; i < arr.length; i++) if (!arr[i].flags.includes('\\Seen')) n++;
+  unreadMemo = { arr, v, n };
+  return n;
+}
+
 export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
   const s = getSettings();
   const scroller = useRef();
-  const [scroll, setScroll] = useState({ top: 0, h: 600 });
+  const [scroll, setScrollState] = useState({ top: 0, h: 600, a: 0, b: 40 });
+  // Listan ritas bara om när fönstret av synliga rader flyttas en bit (i block om 8 rader),
+  // inte för varje pixel man skrollar. Raderna däremellan flyttas av webbläsaren själv.
+  const setScroll = ({ top, h }) => {
+    const rhNow = rowHeight(listStyle || (app.eff && app.eff.listStyle) || 'cards', getSettings());
+    const CH = 8;
+    const a = Math.max(0, Math.floor(top / rhNow / CH) * CH - CH);
+    const b = Math.ceil((top + h) / rhNow / CH) * CH + CH;
+    setScrollState((o) => (o.a === a && o.b === b && o.h === h ? o : { top, h, a, b }));
+  };
   const style = listStyle || (app.eff && app.eff.listStyle) || 'cards';
   const rh = rowHeight(style, s);
   const rows = app.rows;
@@ -190,6 +226,7 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
 
   // mobil: dra nedåt överst i listan för att hämta post
   const ptr = useRef();
+  const rafPending = useRef(0);
   useEffect(() => {
     const el = scroller.current;
     if (!el || style !== 'mobile') return;
@@ -228,8 +265,8 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
     else if (top + rh > el.scrollTop + el.clientHeight) el.scrollTop = top + rh - el.clientHeight;
   }, [app.focus]);
 
-  const first = Math.max(0, Math.floor(scroll.top / rh) - 5);
-  const last = Math.min(rows.length, Math.ceil((scroll.top + scroll.h) / rh) + 5);
+  const first = Math.min(scroll.a, rows.length);
+  const last = Math.min(rows.length, scroll.b);
 
   const onKey = (e) => {
     if (e.target.tagName === 'INPUT') return;
@@ -250,12 +287,15 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
   const t = viewTitle();
   const title = typeof t === 'string' ? t : t.title;
   const sub = typeof t === 'string' ? '' : t.sub;
-  const unread = app.messages.filter((m) => !m.flags.includes('\\Seen')).length;
+  const unread = unreadCount(app.messages, app.v);
 
   return (
     <div class={'pane listpane list-' + style} style={paneStyle}>
       {showHead ? (
         <div class="list-head">
+          {!app.mobile && sidebarMode() === 'hidden' && (!app.eff || ['three', 'classic', 'list'].includes(app.eff.layout)) ? (
+            <button class="iconbtn showside" title={'Visa mappfältet (' + (navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+') + 'Shift+B)'} onClick={() => setSidebarMode(getSettings().sidebarAutoHide && app.view.kind === 'unified' ? 'rail' : 'full')}><Icon name="menu" size={18} /></button>
+          ) : null}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div class="ttl">{app.query ? 'Sökresultat' : title}</div>
             <div class="sub">{app.query ? `${rows.length} ${rows.length === 1 ? "träff" : "träffar"} för "${app.query}"` : `${app.messages.length} brev${unread ? ', ' + unread + ' olästa' : ''}${sub ? ' · ' + sub : ''}`}</div>
@@ -274,8 +314,8 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
       {style === 'table' ? <Columns cols={cols} s={s} /> : null}
       {style === 'mobile' ? <div class="ptr" ref={ptr}><Icon name="refresh" size={22} /></div> : null}
       <div class="vlist" tabIndex={0} ref={scroller} onKeyDown={onKey} onScroll={(e) => {
-        const top = e.target.scrollTop;
-        setScroll({ top, h: e.target.clientHeight });
+        const el = e.target, top = el.scrollTop;
+        if (!rafPending.current) { rafPending.current = requestAnimationFrame(() => { rafPending.current = 0; setScroll({ top: el.scrollTop, h: el.clientHeight }); }); }
         if (style === 'mobile') {
           const fab = document.querySelector('.mobile .fab');
           if (fab && Math.abs(top - lastTop.current) > 6) fab.classList.toggle('hide', top > lastTop.current && top > 80);
@@ -295,7 +335,7 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
                   onClick={(e) => { if (Date.now() - lastSwipe < 450) return; if (app.multi) { toggleMulti(m.key); return; } const f = mail.getFolders(m.accountId).find((x) => x.path === m.folder); if (f && f.role === 'drafts') { draftFromExisting(m).then(openComposer).catch(errToast); return; } selectRow(m.key, {}); }}
                   onContextMenu={(e) => { if (app.mobile) { e.preventDefault(); if (!app.multi) { app.multi = true; app.selected = new Set(); } toggleMulti(m.key); if (navigator.vibrate) try { navigator.vibrate(15); } catch (x) {} } else messageMenu(e, m); }}>
                   <SwipeBg />
-                  <div class="swipe-fg"><MobileRow m={m} s={s} /></div>
+                  <div class="swipe-fg"><Memo v={app.v} m={m} s={s} k={rowSig(m, sel)} render={MobileRow} /></div>
                 </div>
               );
             }
@@ -312,7 +352,7 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
                   else openInPane(m.key);
                 }}
                 onContextMenu={(e) => messageMenu(e, m)}>
-                {style === 'table' ? <TableRow m={m} cols={cols} s={s} widths={widths} /> : <CardRow m={m} s={s} style={style} />}
+                {style === 'table' ? <Memo v={app.v} m={m} s={s} k={rowSig(m, sel)} render={TableRow} cols={cols} widths={widths} /> : <Memo v={app.v} m={m} s={s} k={rowSig(m, sel)} render={CardRow} style={style} />}
               </div>
             );
           })}

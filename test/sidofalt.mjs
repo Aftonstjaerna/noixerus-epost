@@ -1,0 +1,25 @@
+// Mappfältet: hela, ikonlist, dolt och dolt i Alla inkorgar
+import { _electron as electron } from 'playwright-core';
+import { spawn } from 'node:child_process';
+const srv = spawn('node', ['test/demo-server.mjs'], { stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 1200));
+const app = await electron.launch({ args: ['.', '--no-sandbox', '--user-data-dir=/tmp/noix-ud'] });
+const win = await app.firstWindow();
+const errors = []; win.on('pageerror', (e) => errors.push(e.message));
+await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1360, 860));
+await win.evaluate(() => { const s = JSON.parse(localStorage.getItem('noix.settings.v1') || '{}'); s.theme = process.env.TH || 'aurora'; s.themeLayout = true; s.sidebarMode = 'full'; s.sidebarAutoHide = false; localStorage.setItem('noix.settings.v1', JSON.stringify(s)); }).catch(async () => { await win.evaluate(() => { const s = JSON.parse(localStorage.getItem('noix.settings.v1') || '{}'); s.theme = 'aurora'; s.themeLayout = true; s.sidebarMode = 'full'; s.sidebarAutoHide = false; localStorage.setItem('noix.settings.v1', JSON.stringify(s)); }); });
+await win.reload(); await win.waitForSelector('.mrow', { timeout: 20000 }); await win.waitForTimeout(1000);
+const shot = async (n) => { await win.waitForTimeout(500); await win.screenshot({ path: `/tmp/shots/sf-${n}.png` }); console.log('bild', n); };
+await shot('hela');
+await win.click('.side-tools [title="Bara ikoner"]'); await shot('ikoner');
+console.log('rail:', !!(await win.$('.siderail')), 'konton:', await win.$$eval('.siderail .racc', (l) => l.length));
+await win.click('.siderail .racc >> nth=0'); await shot('ikoner-konto');
+await win.click('.siderail .racc >> nth=0'); await win.waitForSelector('.menu, .ctxmenu, .dropdown', { timeout: 3000 }).catch(() => {}); await shot('ikoner-meny');
+await win.keyboard.press('Escape');
+await win.keyboard.press('Control+Shift+B'); await shot('dolt');
+console.log('dolt:', !(await win.$('.siderail')) && !(await win.$('.sidebar')), 'knapp:', !!(await win.$('.showside')));
+await win.click('.showside'); await shot('tillbaka');
+console.log('hela igen:', !!(await win.$('.sidebar')));
+await win.evaluate(() => { const n = window.__noix; const s = JSON.parse(localStorage.getItem('noix.settings.v1')); }); 
+console.log('FEL:', errors.length ? errors.join('\n') : 'inga');
+await app.close(); srv.kill(); process.exit(0);

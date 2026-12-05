@@ -101,6 +101,18 @@ function LayoutPage({ s, onSet }) {
       <Row label="Menyrad"><Sel k="menubar" s={s} onSet={onSet} opts={[['auto', 'Enligt tema'], ['on', 'Visa alltid'], ['off', 'Dölj']]} /></Row>
       <Row label="Statusrad"><Sel k="statusbar" s={s} onSet={onSet} opts={[['auto', 'Enligt tema'], ['on', 'Visa alltid'], ['off', 'Dölj']]} /></Row>
       {platform.window && platform.window.setFrame ? <Row label="Fönsterram" help="Egen ram gör att temat även styr titelraden. Kräver omstart."><Sel k="windowFrame" s={s} onSet={(p) => { onSet(p); platform.window.setFrame(p.windowFrame); }} opts={[['custom', 'Temats egen ram'], ['system', 'Operativsystemets ram']]} /></Row> : null}
+      {!platform.isMobile ? (
+        <>
+          <Row label="Mappfältet till vänster" help={'Bara ikoner: en smal list med Alla inkorgar och ett märke per konto (klicka för kontots mappar). Växla snabbt med ' + (navigator.platform.includes('Mac') ? '⌘' : 'Ctrl+') + 'Shift+B.'}>
+            <select value={s.sidebarMode || 'full'} onChange={(ev) => onSet({ sidebarMode: ev.target.value })}>
+              <option value="full">Hela, med alla mappar</option>
+              <option value="rail">Bara ikoner</option>
+              <option value="hidden">Dolt</option>
+            </select>
+          </Row>
+          <Row label="Dölj mappfältet i Alla inkorgar"><Switch checked={!!s.sidebarAutoHide} onChange={(v) => onSet({ sidebarAutoHide: v })} /></Row>
+        </>
+      ) : null}
       {platform.setFullscreen ? (
         <>
           <Row label="Statusraden (klockan överst)" help="Automatiskt: statusraden försvinner när du skrollar nedåt i listan eller i ett brev, så att innehållet går ända upp, och kommer tillbaka när du skrollar uppåt.">

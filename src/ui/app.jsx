@@ -6,7 +6,7 @@ import { THEMES, THEME_GROUPS, themeById, themeCss } from './themes.js';
 import { mail } from '../core/mail.js';
 import { getAccounts, getAccount } from '../core/accounts.js';
 import { platform } from '../core/platform.js';
-import { Sidebar, FolderTree } from './components/sidebar.jsx';
+import { Sidebar, FolderTree, SideRail, sidebarMode, setSidebarMode, cycleSidebar } from './components/sidebar.jsx';
 import { MessageList, messageMenu, moveMenuItems, openMdiMessage } from './components/list.jsx';
 import { MessageView, SourceDialog, printMessage } from './components/message.jsx';
 import { Composer } from './components/composer.jsx';
@@ -125,6 +125,13 @@ export function menus() {
     ['Visa', [
       ...layoutMenu(),
       '-',
+      { label: 'Mappfältet', sub: [
+        { label: 'Hela', check: (getSettings().sidebarMode || 'full') === 'full', action: () => setSidebarMode('full') },
+        { label: 'Bara ikoner', check: getSettings().sidebarMode === 'rail', action: () => setSidebarMode('rail') },
+        { label: 'Dolt', check: getSettings().sidebarMode === 'hidden', action: () => setSidebarMode('hidden') },
+        '-',
+        { label: 'Dölj i Alla inkorgar', check: !!getSettings().sidebarAutoHide, action: () => { setSettings({ sidebarAutoHide: !getSettings().sidebarAutoHide }); bump(); } },
+      ], kb: MOD + 'Shift+B' },
       { label: 'Menyrad', check: e.showMenubar, action: () => setSetting({ menubar: e.showMenubar ? 'off' : 'on' }) },
       { label: 'Statusrad', check: e.showStatusbar, action: () => setSetting({ statusbar: e.showStatusbar ? 'off' : 'on' }) },
       { label: 'Konversationer', check: s.threads, action: () => { setSettings({ threads: !s.threads }); refreshList(); } },
@@ -256,13 +263,21 @@ function useSize(key, def) {
   return [s[key] || def, (v) => { setSettings({ [key]: Math.round(v) }, { silent: true }); bump(); }];
 }
 
+// Mappfältet till vänster: hela trädet med dragbar kant, en smal ikonlist eller inget alls
+function SidePane({ fw, setFw, base }) {
+  const mode = sidebarMode();
+  if (mode === 'hidden') return null;
+  if (mode === 'rail') return <SideRail />;
+  return <><Sidebar style={{ width: fw + 'px', flex: 'none' }} /><Splitter onStart={() => (base.current.f = fw)} onDrag={(d) => setFw(Math.max(140, Math.min(600, base.current.f + d)))} onEnd={() => setSettings({})} /></>;
+}
+
 function ThreeLayout({ wide }) {
   const [fw, setFw] = useSize('folderWidth', 230);
   const [lw, setLw] = useSize('listWidth', 380);
   const base = useRef({});
   return (
     <div class="main">
-      {!wide ? <><Sidebar style={{ width: fw + 'px', flex: 'none' }} /><Splitter onStart={() => (base.current.f = fw)} onDrag={(d) => setFw(Math.max(140, Math.min(600, base.current.f + d)))} onEnd={() => setSettings({})} /></> : null}
+      {!wide ? <SidePane fw={fw} setFw={setFw} base={base} /> : null}
       <MessageList style={{ width: lw + 'px', flex: 'none' }} />
       <Splitter onStart={() => (base.current.l = lw)} onDrag={(d) => setLw(Math.max(220, Math.min(1400, base.current.l + d)))} onEnd={() => setSettings({})} />
       <ReadArea />
@@ -276,7 +291,7 @@ function ClassicLayout({ wide }) {
   const base = useRef({});
   return (
     <div class="main">
-      {!wide ? <><Sidebar style={{ width: fw + 'px', flex: 'none' }} /><Splitter onStart={() => (base.current.f = fw)} onDrag={(d) => setFw(Math.max(140, Math.min(600, base.current.f + d)))} onEnd={() => setSettings({})} /></> : null}
+      {!wide ? <SidePane fw={fw} setFw={setFw} base={base} /> : null}
       <div class="right-stack" id="rstack">
         <MessageList style={{ flex: `0 0 ${100 - ph}%`, borderRight: 0 }} showHead={false} />
         <Splitter horizontal onStart={() => (base.current.p = ph)} onDrag={(d) => { const h = document.getElementById('rstack').clientHeight; setPh(Math.max(15, Math.min(85, base.current.p - (d / h) * 100))); }} onEnd={() => setSettings({})} />
@@ -292,8 +307,7 @@ function ListLayout() {
   const showRead = app.composers.length || app.openKey;
   return (
     <div class="main">
-      <Sidebar style={{ width: fw + 'px', flex: 'none' }} />
-      <Splitter onStart={() => (base.current.f = fw)} onDrag={(d) => setFw(Math.max(140, Math.min(600, base.current.f + d)))} onEnd={() => setSettings({})} />
+      <SidePane fw={fw} setFw={setFw} base={base} />
       {showRead ? (
         <div class="right-stack">
           {!app.composers.length ? <div class="list-foot" style={{ borderTop: 0, borderBottom: '1px solid var(--border)' }}><button onClick={() => { app.openKey = null; bump(); }}>← Tillbaka till listan</button></div> : null}
@@ -547,6 +561,7 @@ function useShortcuts() {
       if (mod && k === ',') { ev.preventDefault(); openDialog({ type: 'settings' }); return; }
       if ((mod && (k === 'f' || k === 'e')) || (!inField && k === '/')) { ev.preventDefault(); const el = document.querySelector('.search input, .msearch input'); el && el.focus(); return; }
       if (ev.key === 'F5') { ev.preventDefault(); actions.checkMail(); return; }
+      if (mod && ev.shiftKey && k === 'b') { ev.preventDefault(); cycleSidebar(); return; }
       if (mod && (k === '+' || k === '=')) { ev.preventDefault(); setSetting({ zoom: Math.min(200, getSettings().zoom + 10) }); return; }
       if (mod && k === '-') { ev.preventDefault(); setSetting({ zoom: Math.max(60, getSettings().zoom - 10) }); return; }
       if (mod && k === '0') { ev.preventDefault(); setSetting({ zoom: 100 }); return; }

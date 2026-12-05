@@ -33,6 +33,8 @@ export const DEFAULTS = {
   statusbar: 'auto',
   windowFrame: 'custom',      // custom | system
   folderWidth: 230,
+  sidebarMode: 'full',        // dator: 'full' (mappar), 'rail' (bara ikoner) eller 'hidden'
+  sidebarAutoHide: false,     // dölj mappfältet helt när Alla inkorgar visas
   listWidth: 380,
   previewHeight: 55,          // procent av höjden i klassisk layout
   density: 'normal',          // compact | normal | roomy

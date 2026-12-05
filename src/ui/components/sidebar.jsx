@@ -151,12 +151,88 @@ export function Sidebar({ style }) {
   const e = app.eff;
   return (
     <div class="pane sidebar" style={style}>
+      <div class="side-tools">
+        <span class="muted">Mappar</span>
+        <button class="iconbtn" title="Bara ikoner" onClick={() => setSidebarMode('rail')}><Icon name="chevronRight" size={14} className="flipx" /></button>
+        <button class="iconbtn" title="Dölj mappfältet" onClick={() => setSidebarMode('hidden')}><Icon name="close" size={14} /></button>
+      </div>
       <FolderTree />
       {e && e.themeObj.outlookBar ? (
         <div class="outlookbar" style={{ marginTop: 'auto' }}>
           <button class="sel"><Icon name="mail" />E-post</button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+// ---------- Mappfältets läge: hela, bara ikoner eller dolt ----------
+export function sidebarMode() {
+  const s = getSettings();
+  if (s.sidebarAutoHide && app.view && app.view.kind === 'unified' && app.view.role === 'inbox') return 'hidden';
+  return s.sidebarMode || 'full';
+}
+export function setSidebarMode(mode) { setSettings({ sidebarMode: mode, ...(mode !== 'hidden' ? {} : {}) }); bump(); }
+export function cycleSidebar() {
+  const m = getSettings().sidebarMode || 'full';
+  setSidebarMode(m === 'full' ? 'rail' : m === 'rail' ? 'hidden' : 'full');
+}
+
+function accountInitials(acc) {
+  const t = (acc.name || acc.email || '?').replace(/@.*/, '').replace(/[^\p{L}\p{N} ._-]/gu, ' ').trim().split(/[\s._-]+/).filter(Boolean);
+  return ((t[0] || '?')[0] + (t.length > 1 ? t[t.length - 1][0] : '')).toUpperCase();
+}
+
+// Smal list med ikoner: översikten och ett runt märke per konto (klick visar kontots mappar)
+export function SideRail() {
+  const s = getSettings();
+  const v = app.view;
+  const accounts = getAccounts();
+  const isSel = (x) => JSON.stringify(x) === JSON.stringify(v);
+  const smart = [['inbox', 'Alla inkorgar', 'inbox'], ['unread', 'Olästa', 'mail'], ['flagged', 'Flaggade', 'star'], ['sent', 'Alla skickade', 'sent']].filter(([r]) => s.unifiedInbox && accounts.length && s.smartFolders[r]);
+  let unseenAll = 0;
+  for (const a of accounts) { const f = mail.folderByRole(a, 'inbox'); if (f && a.unified !== false) unseenAll += f.unseen || 0; }
+  const anySync = accounts.some((a) => (mail.status.get(a.id) || {}).state === 'sync');
+  const folderMenuFor = (e, acc) => {
+    const fs = treeOrder(mail.getFolders(acc.id).filter((f) => !(acc.hiddenFolders || []).includes(f.path) && !f.noselect));
+    openMenu(e, [
+      { header: acc.name || acc.email },
+      ...fs.map((f) => ({ label: '\u00a0\u00a0'.repeat(f.depth) + (f.role && (f.depth === 0 || isGmail(acc)) ? ROLE_NAMES[f.role] : f.name) + (f.unseen ? `  (${f.unseen})` : ''), icon: ROLE_ICON[f.role] || 'folder', check: isSel({ kind: 'folder', accountId: acc.id, path: f.path }), action: () => setView({ kind: 'folder', accountId: acc.id, path: f.path }) })),
+      '-',
+      { label: 'Hämta post', icon: 'getMail', action: () => mail.fullSync(acc).then(refreshList).catch(errToast) },
+      { label: 'Kontoinställningar…', icon: 'settings', action: () => openDialog({ type: 'account', accountId: acc.id }) },
+    ]);
+  };
+  return (
+    <div class="pane siderail">
+      <button class="rbtn" title="Visa mappfältet" onClick={() => setSidebarMode('full')}><Icon name="menu" size={18} /></button>
+      <button class={'rbtn' + (anySync ? ' busy' : '')} title="Hämta post (F5)" onClick={() => actions.checkMail()}><Icon name="refresh" size={18} className={anySync ? 'spin' : ''} /></button>
+      <div class="rsep" />
+      {smart.map(([role, name, icon]) => {
+        const view = { kind: 'unified', role };
+        return (
+          <button class={'rbtn' + (isSel(view) ? ' sel' : '')} title={name} onClick={() => setView(view)}>
+            <Icon name={icon} size={19} />
+            {role === 'inbox' && unseenAll ? <span class="rbadge">{unseenAll > 999 ? '999+' : unseenAll}</span> : null}
+          </button>
+        );
+      })}
+      {smart.length ? <div class="rsep" /> : null}
+      {accounts.map((acc) => {
+        const st = mail.status.get(acc.id) || {};
+        const inbox = mail.folderByRole(acc, 'inbox');
+        const here = v && v.accountId === acc.id;
+        const n = inbox ? inbox.unseen || 0 : 0;
+        return (
+          <button class={'racc' + (here ? ' sel' : '') + (st.state === 'sync' ? ' busy' : '') + (st.state === 'error' ? ' err' : '')} title={(acc.name ? acc.name + ' – ' : '') + acc.email + (st.state === 'error' ? '\n' + (st.error || 'Fel') : '')}
+            onClick={(e) => { if (inbox && !(here && v.path === inbox.path)) setView({ kind: 'folder', accountId: acc.id, path: inbox.path }); else folderMenuFor(e, acc); }}
+            onContextMenu={(e) => { e.preventDefault(); folderMenuFor(e, acc); }} {...(inbox ? dropHandlers(acc, inbox.path) : {})}>
+            <span class="rav" style={{ background: acc.color || colorFor(acc.email) }}>{accountInitials(acc)}</span>
+            {n ? <span class="rbadge">{n > 999 ? '999+' : n}</span> : null}
+            {st.state === 'error' ? <span class="rerr">!</span> : null}
+          </button>
+        );
+      })}
     </div>
   );
 }

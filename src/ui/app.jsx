@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useMemo } from 'preact/hooks';
 import { Icon } from './icons.jsx';
-import { app, bump, useApp, setView, refreshList, actions, openDialog, closeDialog, selectedMessages, openMenu, closeMenu, toast, errToast, rowByKey, viewTitle, selectAll, setSetting, promptDlg } from './state.js';
+import { app, bump, useApp, setView, refreshList, actions, openDialog, closeDialog, selectedMessages, openMenu, closeMenu, toast, errToast, rowByKey, viewTitle, selectAll, setSetting, promptDlg, setImmersive } from './state.js';
 import { getSettings, setSettings, effective, baseTextPx } from './settings.js';
 import { THEMES, THEME_GROUPS, themeById, themeCss } from './themes.js';
 import { mail } from '../core/mail.js';
@@ -385,7 +385,18 @@ function mobileMenu(ev) {
   ]);
 }
 
+export function mobileScreenName() {
+  if (app.mobileScreen === 'compose' && app.composers.length) return 'compose';
+  if (app.mobileScreen === 'message' && app.openKey) return 'message';
+  return 'list';
+}
+
 function MobileLayout({ e }) {
+  const scr = mobileScreenName();
+  useEffect(() => {
+    setImmersive(false);
+    if (platform.setThemeColor) platform.setThemeColor(e.themeObj.vars, !!e.themeObj.dark, scr);
+  }, [scr, e.themeObj.id]);
   const t = viewTitle();
   const style = e.themeObj.mobile || 'oneui';
   const [q, setQ] = useState(app.query);
@@ -578,7 +589,7 @@ export function App() {
   const t = viewTitle();
   const title = `Noixerus E-post ${VERSION} – ${typeof t === 'string' ? t : t.title + ' (' + t.sub + ')'}`;
   app.applyThemeNow = () => { const s2 = getSettings(); applyTheme(s2, effective(s2, app.mobile)); };
-  const cls = ['app', 'app-frame', 'chrome-' + e.themeObj.chrome, 'layout-' + e.layout, 'tb-' + e.toolbar, 'density-' + s.density, e.themeObj.dark ? 'is-dark' : 'is-light', mobile ? 'mobile mstyle-' + (e.themeObj.mobile || 'oneui') : 'desktop', 'motion-' + (s.motion === 'off' ? 'off' : 'full'), s.modernize !== false ? 'modern-touch' : '', e.themeObj.neon ? 'neon' : ''].join(' ');
+  const cls = ['app', 'app-frame', 'chrome-' + e.themeObj.chrome, 'layout-' + e.layout, 'tb-' + e.toolbar, 'density-' + s.density, e.themeObj.dark ? 'is-dark' : 'is-light', mobile ? 'mobile mstyle-' + (e.themeObj.mobile || 'oneui') + ' scr-' + mobileScreenName() : 'desktop', 'motion-' + (s.motion === 'off' ? 'off' : 'full'), s.modernize !== false ? 'modern-touch' : '', e.themeObj.neon ? 'neon' : ''].join(' ');
   let body;
   switch (e.layout) {
     case 'mobile': body = <MobileLayout e={e} />; break;

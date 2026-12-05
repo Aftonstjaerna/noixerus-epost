@@ -89,7 +89,8 @@ export const DEFAULTS = {
   swipeRight: 'read',         // svep åt höger i listan (mobil): read | flag | archive | delete | junk | none
   swipeLeft: 'flag',
   swipeReader: true,          // svep i läsvyn för nästa/föregående brev
-  fullscreen: true,           // Android: dölj statusraden och använd hela skärmen
+  barMode: 'auto',            // Android: statusraden – 'auto' (döljs när man skrollar ner), 'hidden' (alltid dold), 'visible'
+  underCutout: false,         // Android: rita ända upp bakom kamerahålet när statusraden är dold
   oauth: { google: { clientId: '', clientSecret: '' }, microsoft: { clientId: '' } },
   deviceName: '',
 };

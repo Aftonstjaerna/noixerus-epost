@@ -101,7 +101,20 @@ function LayoutPage({ s, onSet }) {
       <Row label="Menyrad"><Sel k="menubar" s={s} onSet={onSet} opts={[['auto', 'Enligt tema'], ['on', 'Visa alltid'], ['off', 'Dölj']]} /></Row>
       <Row label="Statusrad"><Sel k="statusbar" s={s} onSet={onSet} opts={[['auto', 'Enligt tema'], ['on', 'Visa alltid'], ['off', 'Dölj']]} /></Row>
       {platform.window && platform.window.setFrame ? <Row label="Fönsterram" help="Egen ram gör att temat även styr titelraden. Kräver omstart."><Sel k="windowFrame" s={s} onSet={(p) => { onSet(p); platform.window.setFrame(p.windowFrame); }} opts={[['custom', 'Temats egen ram'], ['system', 'Operativsystemets ram']]} /></Row> : null}
-      {platform.setFullscreen ? <Row label="Fullskärm" help="Döljer statusraden med klockan så att appen går ända upp till kanten. Dra nedåt från kanten för att se statusraden tillfälligt."><Switch checked={s.fullscreen} onChange={(v) => { onSet({ fullscreen: v }); platform.setFullscreen(v); }} /></Row> : null}
+      {platform.setFullscreen ? (
+        <>
+          <Row label="Statusraden (klockan överst)" help="Automatiskt: statusraden försvinner när du skrollar nedåt i listan eller i ett brev, så att innehållet går ända upp, och kommer tillbaka när du skrollar uppåt.">
+            <select value={s.barMode || 'auto'} onChange={(ev) => { const v = ev.target.value; onSet({ barMode: v }); platform.setFullscreen(v === 'hidden', { mode: v }); }}>
+              <option value="auto">Automatiskt – döljs när jag skrollar</option>
+              <option value="hidden">Alltid dold (hela skärmen)</option>
+              <option value="visible">Alltid synlig</option>
+            </select>
+          </Row>
+          <Row label="Använd ytan bakom kamerahålet" help="Av: knappar och rubriker hamnar alltid nedanför kameran. På: appen ritas ända upp till kanten när statusraden är dold, även där kameran sitter.">
+            <Switch checked={!!s.underCutout} onChange={(v) => { onSet({ underCutout: v }); platform.setFullscreen((s.barMode || 'auto') === 'hidden', { under: v }); }} />
+          </Row>
+        </>
+      ) : null}
       <h3>Storlekar</h3>
       <Row label="Mappanelens bredd"><Num k="folderWidth" s={s} onSet={onSet} min={120} max={600} unit="px" /></Row>
       <Row label="Listans bredd (tre kolumner)"><Num k="listWidth" s={s} onSet={onSet} min={200} max={1200} unit="px" /></Row>

@@ -30,7 +30,7 @@ async function boot() {
     let raw = {};
     try { raw = JSON.parse(localStorage.getItem('noix.settings.v1') || '{}'); } catch (e) {}
     if (!raw.theme) setSettings({ theme: 'oneui-ljus', themeLayout: true }, { silent: true });
-    if (platform.setFullscreen) platform.setFullscreen(getSettings().fullscreen !== false);
+    if (platform.setFullscreen) { const s0 = getSettings(); platform.setFullscreen(s0.barMode === 'hidden', { mode: s0.barMode, under: !!s0.underCutout }); }
   }
   if (!composeId && !messageKey) maybeSurprise();
   const s = getSettings();

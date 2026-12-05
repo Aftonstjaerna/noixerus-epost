@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import DOMPurify from 'dompurify';
 import { Icon } from '../icons.jsx';
 import { app, bump, actions, errToast, toast, refreshList, openMenu, rowByKey, openInPane } from '../state.js';
+import { chromeScroll } from '../state.js';
 import { getSettings, setSettings } from '../settings.js';
 import { mail } from '../../core/mail.js';
 import { store } from '../../core/store.js';
@@ -363,7 +364,7 @@ export function MessageView({ messageKey, onClose, standalone, swipe, enter }) {
     <div class={cls} ref={paneRef}>
       {swipe && idx >= 0 ? <div class="mpos">{idx + 1} av {app.rows.length}</div> : null}
       <MessageActions m={thread ? main : m} onClose={onClose} />
-      <div class="msg-scroll"><div class="msg-anim" key={messageKey}>
+      <div class="msg-scroll" onScroll={(ev) => chromeScroll(ev.currentTarget)}><div class="msg-anim" key={messageKey}>
         {state.items.length === 1 ? (
           <>
             <Header m={state.items[0].m} parsed={state.items[0].parsed} />

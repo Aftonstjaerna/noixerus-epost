@@ -1,0 +1,35 @@
+// Mobil: skrivvy, kamerahål (--sat) och statusrad som döljs vid skrollning
+import { _electron as electron } from 'playwright-core';
+import { spawn } from 'node:child_process';
+const srv = spawn('node', ['test/demo-server.mjs'], { stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 1200));
+const app = await electron.launch({ args: ['.', '--no-sandbox', '--user-data-dir=/tmp/noix-ud'] });
+const win = await app.firstWindow();
+const errors = []; win.on('pageerror', (e) => errors.push(e.message));
+await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(412, 880));
+const shot = async (n) => { await win.waitForTimeout(500); await win.screenshot({ path: `/tmp/shots/k-${n}.png` }); console.log('bild', n); };
+const T = process.env.TH || 'oneui-ljus';
+await win.evaluate((t) => { const s = JSON.parse(localStorage.getItem('noix.settings.v1') || '{}'); s.theme = t; s.themeLayout = true; s.barMode = 'auto'; localStorage.setItem('noix.settings.v1', JSON.stringify(s)); }, T);
+await win.reload(); await win.waitForSelector('.mrow.mob', { timeout: 20000 }); await win.waitForTimeout(1000);
+// låtsas att telefonen har ett kamerahål/statusrad på 36 px, och rita en svart "kamera-ö"
+await win.evaluate(() => { document.documentElement.style.setProperty('--sat', '36px'); const d = document.createElement('div'); d.style.cssText = 'position:fixed;top:8px;left:50%;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:#000;z-index:99999;pointer-events:none'; document.body.appendChild(d); });
+await shot('lista');
+await win.evaluate(() => { const v = document.querySelector('.vlist'); v.scrollTop = 30; v.dispatchEvent(new Event('scroll')); });
+await win.waitForTimeout(100);
+await win.evaluate(() => { const v = document.querySelector('.vlist'); v.scrollTop = v.scrollHeight; v.dispatchEvent(new Event('scroll')); console.log(v.scrollTop); return v.scrollTop; }).then((x) => console.log('max', x));
+await shot('lista-skrollad');
+console.log('immersive:', await win.evaluate(() => document.documentElement.classList.contains('immersive')));
+await win.waitForTimeout(500);
+await win.evaluate(() => { const v = document.querySelector('.vlist'); v.scrollTop = v.scrollTop - 60; v.dispatchEvent(new Event('scroll')); });
+await shot('lista-upp');
+console.log('immersive efter upp:', await win.evaluate(() => document.documentElement.classList.contains('immersive')));
+await win.click('.mrow.mob >> nth=0'); await win.waitForTimeout(900);
+await shot('brev');
+await win.evaluate(() => { window.__noix.app.mobileScreen = 'list'; window.__noix.app.openKey = null; window.__noix.bump(); });
+await win.waitForTimeout(300);
+await win.evaluate(() => { document.documentElement.classList.remove('immersive'); });
+await win.evaluate(() => { const v = document.querySelector('.vlist'); v.scrollTop = 0; v.dispatchEvent(new Event('scroll')); }); await win.waitForTimeout(400);
+await win.click('.fab'); await win.waitForSelector('.mcomposer'); await shot('skriv');
+await win.click('.mc-more'); await win.click('.mc-body'); await win.keyboard.type('Hej Åsa!'); await shot('skriv-text');
+console.log('FEL:', errors.length ? errors.join('\n') : 'inga');
+await app.close(); srv.kill(); process.exit(0);

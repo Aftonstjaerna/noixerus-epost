@@ -484,7 +484,7 @@ public class NoixNativePlugin extends Plugin {
                 int top = Color.parseColor(color);
                 int bot = Color.parseColor(bottom);
                 Window w = getActivity().getWindow();
-                w.setStatusBarColor(top);
+                w.setStatusBarColor(Color.TRANSPARENT);
                 w.setNavigationBarColor(bot);
                 View content = getActivity().findViewById(android.R.id.content);
                 if (content != null) content.setBackgroundColor(bot);
@@ -502,12 +502,35 @@ public class NoixNativePlugin extends Plugin {
 
     @PluginMethod
     public void setFullscreen(final PluginCall call) {
-        final boolean on = call.getBoolean("on", true);
-        getContext().getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).edit().putBoolean("fullscreen", on).apply();
+        final boolean on = call.getBoolean("on", false);
+        final Boolean under = call.getBoolean("under", null);
+        final String mode = call.getString("mode", null);
+        if (mode != null || under != null) {
+            android.content.SharedPreferences.Editor e = getContext().getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE).edit();
+            if (mode != null) e.putString("barMode", mode);
+            if (under != null) e.putBoolean("under", under);
+            e.apply();
+        }
         getActivity().runOnUiThread(() -> {
-            if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).applySystemUi();
-            call.resolve();
+            if (getActivity() instanceof MainActivity) {
+                MainActivity a = (MainActivity) getActivity();
+                if (a.barsHidden != on || under != null) {
+                    a.barsHidden = on;
+                    if (under != null) a.underCutout = under;
+                    a.applySystemUi();
+                }
+                JSObject r = new JSObject();
+                r.put("sat", a.currentSat());
+                call.resolve(r);
+            } else call.resolve();
         });
+    }
+
+    @PluginMethod
+    public void insets(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("sat", getActivity() instanceof MainActivity ? ((MainActivity) getActivity()).currentSat() : 0);
+        call.resolve(r);
     }
 
     @PluginMethod

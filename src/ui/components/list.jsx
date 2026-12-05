@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../icons.jsx';
 import { app, bump, selectRow, openMenu, actions, viewTitle, refreshList, moveFocus, selectedMessages, openInPane, errToast } from '../state.js';
+import { chromeScroll } from '../state.js';
 import { getSettings, setSettings, COLUMNS, baseTextPx } from '../settings.js';
 import { getAccount, getAccounts, isGmail } from '../../core/accounts.js';
 import { mail, ROLE_NAMES } from '../../core/mail.js';
@@ -279,6 +280,7 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
           const fab = document.querySelector('.mobile .fab');
           if (fab && Math.abs(top - lastTop.current) > 6) fab.classList.toggle('hide', top > lastTop.current && top > 80);
           lastTop.current = top;
+          chromeScroll(e.target);
         }
       }}>
         <div class="inner" style={{ height: rows.length * rh + 'px' }}>

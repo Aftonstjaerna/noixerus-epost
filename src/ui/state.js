@@ -452,3 +452,29 @@ export function setSetting(patch) {
   setSettings(patch);
   bump();
 }
+
+// ---------- Mobil: statusraden döljs när man skrollar nedåt och kommer tillbaka uppåt ----------
+let immersive = false;
+let lastToggle = 0;
+const scrollMemo = new WeakMap();
+export function setImmersive(on) {
+  if (!app.mobile) return;
+  const s = getSettings();
+  if (s.barMode !== 'auto') on = false;
+  if (on === immersive) return;
+  immersive = on;
+  lastToggle = Date.now();
+  document.documentElement.classList.toggle('immersive', on);
+  if (platform.setFullscreen) platform.setFullscreen(on || s.barMode === 'hidden');
+}
+export function chromeScroll(el) {
+  if (!app.mobile || !el) return;
+  const top = el.scrollTop;
+  if (!scrollMemo.has(el)) { scrollMemo.set(el, top); return; }
+  const last = scrollMemo.get(el);
+  if (top < 24) { setImmersive(false); scrollMemo.set(el, top); return; }
+  if (Math.abs(top - last) < 14) return;
+  if (Date.now() - lastToggle < 400) { scrollMemo.set(el, top); return; }
+  scrollMemo.set(el, top);
+  setImmersive(top > last);
+}

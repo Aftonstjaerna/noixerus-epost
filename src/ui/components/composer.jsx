@@ -98,6 +98,28 @@ function FormatBar({ editor, onAttach }) {
   );
 }
 
+// Kompakt formateringsrad för mobilen – en rad som går att svepa i sidled, visas när man skriver i brödtexten
+function MobileFormatBar({ editor, onAttach }) {
+  const ex = (cmd, val) => { editor.current && editor.current.focus(); document.execCommand(cmd, false, val); };
+  const B = ({ icon, cmd, val, title }) => <button title={title} onPointerDown={(e) => { e.preventDefault(); ex(cmd, val); }}><Icon name={icon} size={20} /></button>;
+  return (
+    <div class="mfmt">
+      <B icon="bold" cmd="bold" title="Fet" />
+      <B icon="italic" cmd="italic" title="Kursiv" />
+      <B icon="underline" cmd="underline" title="Understruken" />
+      <B icon="listUl" cmd="insertUnorderedList" title="Punktlista" />
+      <B icon="listOl" cmd="insertOrderedList" title="Numrerad lista" />
+      <B icon="quote" cmd="formatBlock" val="blockquote" title="Citat" />
+      <button title="Större text" onPointerDown={(e) => { e.preventDefault(); ex('fontSize', '5'); }}><b style={{ fontSize: '17px' }}>A</b><b style={{ fontSize: '11px' }}>+</b></button>
+      <button title="Normal text" onPointerDown={(e) => { e.preventDefault(); ex('fontSize', '3'); }}><b style={{ fontSize: '14px' }}>A</b></button>
+      {['#e53935', '#1e88e5', '#43a047', '#000000'].map((c) => <button title="Textfärg" onPointerDown={(e) => { e.preventDefault(); ex('foreColor', c); }}><span class="mdot" style={{ background: c }} /></button>)}
+      <button title="Länk" onPointerDown={async (e) => { e.preventDefault(); const sel = window.getSelection(); const r = sel.rangeCount ? sel.getRangeAt(0) : null; const u = await promptDlg('Länkadress:', 'https://'); if (u) { editor.current.focus(); if (r) { sel.removeAllRanges(); sel.addRange(r); } ex('createLink', u); } }}><Icon name="link" size={20} /></button>
+      <button title="Infoga bild" onPointerDown={(e) => { e.preventDefault(); onAttach(true); }}><Icon name="image" size={20} /></button>
+      <B icon="clear" cmd="removeFormat" title="Ta bort formatering" />
+    </div>
+  );
+}
+
 export function Composer({ draft, onDone, standalone }) {
   const s = getSettings();
   const [d, setD] = useState(draft);
@@ -218,6 +240,71 @@ export function Composer({ draft, onDone, standalone }) {
   };
 
   const total = d.attachments.reduce((n, a) => n + a.content.length, 0);
+  const [bodyFocus, setBodyFocus] = useState(false);
+  const optionsMenu = (e) => openMenu(e, [
+    { label: 'Spara utkast', action: () => saveDraft() },
+    '-',
+    { label: 'Formaterad text', check: d.format === 'html', action: () => switchFormat('html') },
+    { label: 'Ren text', check: d.format === 'text', action: () => switchFormat('text') },
+    '-',
+    { label: 'Hög prioritet', check: d.priority === 'high', action: () => upd({ priority: d.priority === 'high' ? '' : 'high' }) },
+    { label: 'Begär läskvitto', check: !!d.receipt, action: () => upd({ receipt: !d.receipt }) },
+    '-',
+    { label: 'Kasta brevet', action: async () => { if (!dirty.current || await confirmDlg('Kasta brevet utan att spara?', 'Kasta')) close(true); } },
+  ]);
+
+  const attsView = d.attachments.length ? (
+    <div class="catts">
+      {d.attachments.map((a, i) => (
+        <div class="att"><Icon name="attach" size={14} /><span class="nm">{a.filename}</span><span class="sz">{fmtSize(a.content.length)}</span>
+          <button class="iconbtn" onClick={() => upd({ attachments: d.attachments.filter((_, j) => j !== i) })}><Icon name="close" size={12} /></button></div>
+      ))}
+      <span class="muted" style={{ alignSelf: 'center', fontSize: '.85em' }}>Totalt {fmtSize(total)}{total > 20 * 1048576 ? ' – många e-posttjänster tar inte emot så stora brev' : ''}</span>
+    </div>
+  ) : null;
+
+  if (app.mobile) {
+    const title = d.forwarded ? 'Vidarebefordra' : d.inReplyTo ? 'Svara' : 'Nytt brev';
+    return (
+      <div class="composer mcomposer">
+        <div class="mc-top">
+          <button class="mc-ic" onClick={() => close()} title="Tillbaka"><Icon name="back" size={22} /></button>
+          <div class="mc-title">{title}</div>
+          <button class="mc-ic" onClick={() => { imgMode.current = false; fileInp.current.click(); }} title="Bifoga"><Icon name="attach" size={22} /></button>
+          <button class="mc-ic mc-send" disabled={busy} onClick={send} title="Skicka"><Icon name="send" size={22} /></button>
+          <button class="mc-ic" onClick={optionsMenu} title="Mer"><Icon name="more" size={22} /></button>
+        </div>
+        <div class="mc-scroll">
+          <div class="mc-fields">
+            <label class="mc-row mc-from">
+              <span class="mc-lab">Från</span>
+              <span class="mc-val">{acc ? acc.email : '–'}</span>
+              {accounts.length > 1 ? <Icon name="chevronDown" size={18} /> : null}
+              {accounts.length > 1 ? <select value={acc && acc.id} onChange={(e) => upd({ accountId: e.target.value })}>{accounts.map((a) => <option value={a.id}>{a.fromName ? `${a.fromName} <${a.email}>` : a.email}</option>)}</select> : null}
+            </label>
+            <div class="mc-addr">
+              <AddrField label="Till" value={d.to} onChange={(v) => upd({ to: v })} autoFocus={!d.to.length}
+                extra={<button class={'mc-ic mc-more' + (d.showCc ? ' open' : '')} onClick={() => upd({ showCc: !d.showCc, showBcc: !d.showCc })} title="Kopia och dold kopia"><Icon name="chevronDown" size={20} /></button>} />
+            </div>
+            {d.showCc ? <div class="mc-addr"><AddrField label="Kopia" value={d.cc} onChange={(v) => upd({ cc: v })} /></div> : null}
+            {d.showBcc ? <div class="mc-addr"><AddrField label="Dold" value={d.bcc} onChange={(v) => upd({ bcc: v })} /></div> : null}
+            <div class="mc-row">
+              <input class="mc-subject" placeholder="Ämne" value={d.subject} onInput={(e) => upd({ subject: e.target.value })} />
+              {d.priority === 'high' ? <span style={{ color: 'var(--flag)', fontWeight: 800, padding: '0 6px' }}>!</span> : null}
+            </div>
+          </div>
+          {attsView}
+          {d.format === 'html'
+            ? <div class="editor mc-body" ref={editor} contentEditable spellcheck={s.spellcheck} data-ph="Skriv ditt brev"
+                onFocus={() => setBodyFocus(true)} onBlur={() => setTimeout(() => setBodyFocus(document.activeElement === editor.current), 120)}
+                onInput={() => { dirty.current = true; }} onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); addFiles(files, true); } }} />
+            : <textarea class="editor mc-body" placeholder="Skriv ditt brev" spellcheck={s.spellcheck} value={d.text} onInput={(e) => upd({ text: e.target.value })} />}
+        </div>
+        {d.format === 'html' && bodyFocus ? <MobileFormatBar editor={editor} onAttach={(inline) => { imgMode.current = inline; fileInp.current.click(); }} /> : null}
+        <input type="file" multiple ref={fileInp} style={{ display: 'none' }} onChange={(e) => { addFiles(e.target.files, imgMode.current); e.target.value = ''; }} />
+      </div>
+    );
+  }
 
   return (
     <div class="composer" onKeyDown={onKey} style={{ position: 'relative' }}

@@ -81,13 +81,15 @@ export async function androidPlatform() {
     },
     notify: (title, body) => N.showNotification({ title, body }).catch(() => {}),
     requestCamera: () => N.requestCamera().catch(() => {}),
-    setThemeColor: (vars, dark) => {
-      const key = JSON.stringify([vars.title, vars.bg, vars.list, dark]);
+    setThemeColor: (vars, dark, screen = 'list') => {
+      const key = JSON.stringify([vars.title, vars.read, vars.bg, vars.list, dark, screen]);
       if (key === lastBars) return; lastBars = key;
       const pick = (...c) => c.find((x) => /^#[0-9a-f]{6}$/i.test(x || '')) || (dark ? '#000000' : '#ffffff');
-      return N.setBars({ color: pick(vars.title, vars.bg, vars.accent), bottom: pick(vars.list, vars.bg, vars.title), dark }).catch(() => {});
+      const top = screen === 'list' ? pick(vars.title, vars.bg, vars.accent) : pick(vars.read, vars.list, vars.bg);
+      return N.setBars({ color: top, bottom: screen === 'list' ? pick(vars.list, vars.bg, vars.title) : top, dark }).catch(() => {});
     },
-    setFullscreen: (on) => N.setFullscreen({ on: !!on }).catch(() => {}),
+    // Statusraden: on = dölj nu. mode/under sparas som start-läge.
+    setFullscreen: (on, opts = {}) => N.setFullscreen({ on: !!on, ...opts }).then((r) => { if (r && r.sat != null) document.documentElement.style.setProperty('--sat', r.sat + 'px'); }).catch(() => {}),
     onFocusSync(fn) {
       document.addEventListener('visibilitychange', () => { if (!document.hidden) fn(); });
     },

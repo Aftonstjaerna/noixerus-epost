@@ -1,0 +1,102 @@
+/* ===================== Rörelse och modern finish =====================
+   .motion-full / .motion-reduced sätts på .app. .modern-touch ger rundade hörn och
+   mjuka skuggor även i klassiska teman, utan att färger och ramar ändras. */
+
+@keyframes nx-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes nx-pop { from { opacity: 0; transform: translateY(10px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes nx-drop { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes nx-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes nx-toast { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes nx-in-right { from { transform: translateX(28%); opacity: .3; } to { transform: none; opacity: 1; } }
+@keyframes nx-in-left { from { transform: translateX(-12%); opacity: .5; } to { transform: none; opacity: 1; } }
+@keyframes nx-in-up { from { transform: translateY(24%); opacity: .2; } to { transform: none; opacity: 1; } }
+@keyframes nx-drawer { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes nx-shimmer { from { background-position: -400px 0; } to { background-position: 400px 0; } }
+@keyframes nx-spin { to { transform: rotate(360deg); } }
+
+.motion-full .overlay { animation: nx-fade .18s ease-out; }
+.motion-full .dialog { animation: nx-pop .24s cubic-bezier(.2,.9,.25,1.1); }
+.motion-full .dropdown { animation: nx-drop .14s ease-out; transform-origin: top left; }
+.motion-full .toast { animation: nx-toast .28s cubic-bezier(.2,.9,.25,1.15); }
+.motion-full .msg-anim { animation: nx-rise .26s ease-out; }
+.motion-full .msg-body iframe { animation: nx-fade .3s ease-out; }
+.motion-full .composer { animation: nx-rise .22s ease-out; }
+.motion-full .suggest { animation: nx-drop .12s ease-out; }
+.motion-full .iwin { animation: nx-pop .2s ease-out; }
+.motion-full .mrow { transition: top .24s cubic-bezier(.2,.8,.2,1), background-color .15s, color .15s; }
+.motion-full .fitem, .motion-full .tbtn, .motion-full .btn, .motion-full .msg-actions button, .motion-full .iconbtn, .motion-full .att, .motion-full .theme-card, .motion-full .prov, .motion-full .dropdown .mi { transition: background-color .15s, border-color .15s, color .15s, box-shadow .2s, transform .12s; }
+.motion-full .btn:active, .motion-full .tbtn:active:not(:disabled), .motion-full .iconbtn:active, .motion-full .msg-actions button:active, .motion-full .fab:active { transform: scale(.95); }
+.motion-full .theme-card:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0,0,0,.14); }
+.motion-full .att:hover, .motion-full .prov:hover { transform: translateY(-1px); }
+.motion-full .switch span, .motion-full .switch span::after { transition: .2s cubic-bezier(.3,.9,.3,1.2); }
+.motion-full .unreaddot, .motion-full .mdot { transition: transform .2s, background-color .2s; }
+
+/* mobil: skärmbyten */
+.motion-full.mobile .readpane.enter { animation: nx-in-right .26s cubic-bezier(.2,.8,.2,1); }
+.motion-full.mobile .mlistwrap.enter { animation: nx-in-left .24s cubic-bezier(.2,.8,.2,1); }
+.motion-full.mobile .composer { animation: nx-in-up .26s cubic-bezier(.2,.8,.2,1); }
+.motion-full.mobile .drawer { animation: nx-drawer .26s cubic-bezier(.2,.8,.2,1); }
+.motion-full.mobile .drawer-bg { animation: nx-fade .2s; }
+.mobile .drawer.closing { transform: translateX(-100%); transition: transform .2s ease-in; }
+.mobile .drawer-bg.closing { opacity: 0; transition: opacity .2s; }
+.mobile .fab { transition: transform .25s cubic-bezier(.2,.8,.2,1), opacity .25s, box-shadow .2s; }
+.mobile .fab.hide { transform: translateY(120px) scale(.6); opacity: 0; }
+.mobile .mrow.mob .swipe-fg { transition: background-color .15s; }
+.mobile .mrow.mob:active .swipe-fg { background-color: color-mix(in srgb, var(--fg) 6%, var(--card)); }
+
+/* dra nedåt för att hämta post */
+.ptr { position: absolute; left: 50%; top: 0; width: 40px; height: 40px; margin-left: -20px; border-radius: 50%; background: var(--card, var(--list)); box-shadow: 0 4px 14px rgba(0,0,0,.18); display: grid; place-items: center; color: var(--accent); z-index: 6; pointer-events: none; transform: translateY(-50px); opacity: 0; }
+.ptr.spin .ic { animation: nx-spin .8s linear infinite; }
+
+/* laddning (skelett) */
+.skel { padding: 16px 18px; }
+.skel i { display: block; height: 12px; border-radius: 6px; margin: 10px 0; background: linear-gradient(90deg, color-mix(in srgb, var(--fg) 7%, transparent) 0px, color-mix(in srgb, var(--fg) 14%, transparent) 120px, color-mix(in srgb, var(--fg) 7%, transparent) 240px); background-size: 800px 100%; animation: nx-shimmer 1.2s linear infinite; }
+.skel i.h { height: 22px; width: 70%; margin-bottom: 18px; }
+.skel i.s { width: 40%; }
+.skel i.m { width: 85%; }
+.skel .row { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.skel .circ { width: 40px; height: 40px; border-radius: 50%; flex: none; margin: 0; }
+
+/* sökträffar */
+mark.hl { background: color-mix(in srgb, var(--accent) 28%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.vlist:focus .mrow.sel mark.hl { background: rgba(255,255,255,.35); }
+.sfoot .srv { margin-left: 8px; color: var(--accent); }
+
+/* fokusmarkering för tangentbord */
+.app :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.vlist:focus-visible { outline: none; }
+
+/* ---------- Modern finish även på klassiska teman ---------- */
+.modern-touch .dialog { border-radius: 14px !important; overflow: hidden; box-shadow: 0 24px 70px rgba(0,0,0,.35), 0 2px 8px rgba(0,0,0,.2) !important; }
+.modern-touch .dropdown { border-radius: 10px !important; box-shadow: 0 14px 40px rgba(0,0,0,.25), 0 1px 3px rgba(0,0,0,.2) !important; padding: 5px !important; }
+.modern-touch .dropdown .mi { border-radius: 6px !important; }
+.modern-touch .btn, .modern-touch .msg-actions button, .modern-touch .composer .cbar button, .modern-touch .list-foot button, .modern-touch .banner button, .modern-touch .buttonpanel button { border-radius: 7px !important; }
+.modern-touch .toolbar .tbtn { border-radius: 7px !important; }
+.modern-touch input[type=text], .modern-touch input[type=search], .modern-touch input[type=number], .modern-touch input[type=password], .modern-touch select, .modern-touch textarea { border-radius: 7px !important; }
+.modern-touch .att, .modern-touch .card, .modern-touch .banner, .modern-touch .theme-card, .modern-touch .prov, .modern-touch .logbox { border-radius: 10px !important; }
+.modern-touch .toast { border-radius: 12px !important; }
+.modern-touch .fitem { border-radius: 6px !important; }
+.modern-touch .avatar, .modern-touch .switch span { border-radius: 99px !important; }
+.modern-touch .switch span::after { border-radius: 50% !important; }
+.modern-touch .chip, .modern-touch .tcount, .modern-touch .addr-chip { border-radius: 99px !important; }
+.modern-touch .iwin { border-radius: 10px !important; overflow: hidden; box-shadow: 0 12px 34px rgba(0,0,0,.28) !important; }
+.modern-touch .theme-card .prev { border-radius: 8px 8px 0 0; }
+/* paneler: lätt rundning och mjuk skugga i bevel-teman */
+.modern-touch:is(.chrome-win95, .chrome-win31, .chrome-netscape) :is(.sidebar, .listpane, .readpane, .mdi) { border-radius: 6px; }
+.modern-touch:is(.chrome-win95, .chrome-win31, .chrome-netscape) .statusbar > span { border-radius: 4px; }
+.modern-touch .mrow:not(.sel):not(.mob):hover { background: color-mix(in srgb, var(--sel) 10%, var(--list)); }
+/* moderna, smala rullister även i klassiska teman */
+.modern-touch ::-webkit-scrollbar { width: 11px !important; height: 11px !important; background: transparent !important; }
+.modern-touch ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 28%, transparent) !important; border: 3px solid transparent !important; background-clip: content-box !important; border-radius: 8px !important; box-shadow: none !important; }
+.modern-touch ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--fg) 45%, transparent) !important; }
+.modern-touch ::-webkit-scrollbar-button { display: none !important; }
+.modern-touch.chrome-crt .btn, .modern-touch.chrome-crt .toolbar .tbtn, .modern-touch.chrome-crt .dialog, .modern-touch.chrome-crt .dropdown, .modern-touch.chrome-crt input { border-radius: 8px !important; }
+
+/* respektera systemets inställning för mindre rörelse */
+@media (prefers-reduced-motion: reduce) {
+  .app *, .app *::before, .app *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+.motion-off *, .motion-off *::before, .motion-off *::after { animation: none !important; transition: none !important; }
+.listpane { position: relative; }
+input[type=search]::-webkit-search-cancel-button { display: none; }
+.mhead .msub { color: color-mix(in srgb, var(--title-fg) 62%, transparent); }

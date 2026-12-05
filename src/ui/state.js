@@ -3,7 +3,9 @@ import { useLayoutEffect, useState } from 'preact/hooks';
 import { mail, ROLE_NAMES } from '../core/mail.js';
 import { store } from '../core/store.js';
 import { getAccounts, getAccount, isGmail } from '../core/accounts.js';
-import { parseQuery, matches } from '../core/search.js';
+import { parseQuery, matches, highlightTerms } from '../core/search.js';
+import { searchIndex, setSearchContext } from '../core/searchclient.js';
+import { boxKey } from '../core/store.js';
 import { platform } from '../core/platform.js';
 import { getSettings, setSettings } from './settings.js';
 import { threadify, normSubject } from './util.js';
@@ -17,9 +19,11 @@ export const app = {
   anchor: null,
   openKey: null,
   query: '',
-  searchAll: false,
+  searchAll: true,
   serverHits: null,
   searching: false,
+  searchInfo: null,
+  hl: null,
   loading: false,
   dialog: null,
   toasts: [],
@@ -58,6 +62,11 @@ export function toast(text, opts = {}) {
 export const errToast = (e) => toast(e && e.message ? e.message : String(e), { err: true });
 
 // ---------- Vyer ----------
+// Är alla konton helt nedladdade (så att servern inte behöver frågas)?
+export function indexComplete() {
+  return getAccounts().filter((a) => a.enabled && a.type !== 'pop3').every((a) => { const st = mail.indexStatus.get(a.id); return st && st.complete; });
+}
+
 export function viewTitle(v = app.view) {
   if (v.kind === 'unified') return { inbox: 'Alla inkorgar', unread: 'Olästa', flagged: 'Flaggade', drafts: 'Alla utkast', sent: 'Alla skickade', all: 'Alla brev' }[v.role] || 'Brev';
   if (v.kind === 'folder') {
@@ -140,26 +149,65 @@ function sortList(list) {
 }
 
 let loadSeq = 0;
+// Vilka brevlådor en sökning i aktuell vy omfattar
+function searchScope(v) {
+  if (app.searchAll) return null;
+  const accs = getAccounts().filter((a) => a.enabled);
+  const boxesFor = (roles) => {
+    const out = [];
+    for (const a of accs) for (const f of mail.getFolders(a.id)) if (roles.includes(f.role)) out.push(boxKey(a.id, f.path));
+    return out;
+  };
+  if (v.kind === 'folder') return { boxes: [boxKey(v.accountId, v.path)] };
+  if (v.kind === 'unified') {
+    if (['inbox', 'drafts', 'sent'].includes(v.role)) {
+      const out = [];
+      for (const a of accs.filter((x) => x.unified !== false)) { const f = mail.folderByRole(a, v.role); if (f) out.push(boxKey(a.id, f.path)); }
+      return { boxes: out };
+    }
+    if (v.role === 'all') return { exclude: boxesFor(['trash', 'junk']) };
+    return { flag: v.role, exclude: boxesFor(['trash', 'junk', 'sent', 'drafts']) };
+  }
+  return null;
+}
+
+let lastCtxJson = '';
+function pushSearchContext() {
+  const accounts = {}, folders = {};
+  for (const a of getAccounts()) {
+    accounts[a.id] = (a.name || '') + ' ' + a.email;
+    for (const f of mail.getFolders(a.id)) folders[boxKey(a.id, f.path)] = (f.role ? ROLE_NAMES[f.role] + ' ' : '') + f.name;
+  }
+  const j = JSON.stringify({ accounts, folders });
+  if (j !== lastCtxJson) { lastCtxJson = j; setSearchContext({ accounts, folders }); }
+}
+
+let serverTimer = null;
 export async function refreshList() {
   const seq = ++loadSeq;
   const v = app.view;
   let list;
-  try {
-    if (app.query && app.searchAll) list = dedupe(await store.allMessages());
-    else list = await loadMessages(v);
-  } catch (e) { list = []; }
-  if (seq !== loadSeq) return;
   if (app.query) {
-    const terms = parseQuery(app.query);
-    const ctx = {
-      accountName: (m) => { const a = getAccount(m.accountId); return a ? (a.name || '') + ' ' + a.email : ''; },
-      folderName: (m) => { const f = mail.getFolders(m.accountId).find((x) => x.path === m.folder); return f ? (f.role ? ROLE_NAMES[f.role] : f.name) : m.folder; },
-    };
-    list = list.filter((m) => matches(m, terms, ctx));
+    pushSearchContext();
+    const r = await searchIndex(app.query, searchScope(v), 1500, () => { if (seq === loadSeq) refreshList(); });
+    if (seq !== loadSeq) return;
+    list = r.results;
+    app.searchInfo = { total: r.total, ms: r.ms, indexed: r.indexed, ready: r.ready };
+    app.hl = highlightTerms(parseQuery(app.query));
     if (app.serverHits) {
       const have = new Set(list.map((m) => m.key));
       for (const h of app.serverHits) if (!have.has(h.key)) list.push(h);
     }
+    // sök automatiskt även på servern i brev som inte är nedladdade än
+    clearTimeout(serverTimer);
+    if (getSettings().autoServerSearch !== false && !app.serverHits && app.query.length >= 3 && !indexComplete()) {
+      const q = app.query;
+      serverTimer = setTimeout(() => { if (app.query === q) actions.serverSearch(true); }, 900);
+    }
+  } else {
+    app.hl = null;
+    try { list = await loadMessages(v); } catch (e) { list = []; }
+    if (seq !== loadSeq) return;
   }
   sortList(list);
   app.messages = list;
@@ -332,8 +380,9 @@ export const actions = {
     if (v.kind === 'folder') { const a = getAccount(v.accountId); if (a) await mail.syncBox(a, v.path).catch(() => {}); }
     refreshList();
   },
-  async serverSearch() {
+  async serverSearch(quiet) {
     if (!app.query) return;
+    const q0 = app.query;
     app.searching = true; bump();
     const hits = [];
     try {
@@ -343,9 +392,10 @@ export const actions = {
         const f = (isGmail(a) && mail.folderByRole(a, 'all')) || mail.folderByRole(a, 'inbox');
         if (f) targets.push([a, f.path]);
       }
-      for (const [a, p] of targets) hits.push(...(await mail.serverSearch(a, p, app.query).catch((e) => { errToast(e); return []; })));
+      for (const [a, p] of targets) hits.push(...(await mail.serverSearch(a, p, q0).catch((e) => { if (!quiet) errToast(e); return []; })));
+      if (app.query !== q0) return;
       app.serverHits = hits;
-      toast(`Servern hittade ${hits.length} brev`);
+      if (!quiet) toast(`Servern hittade ${hits.length} brev`);
     } finally { app.searching = false; }
     refreshList();
   },
@@ -385,4 +435,12 @@ export function openMenu(e, items) {
 }
 export function closeMenu() { if (app.menu) { app.menu = null; bump(); } }
 
-export function setSetting(patch) { setSettings(patch); bump(); }
+export function setSetting(patch) {
+  // mjuk övertoning när temat byts
+  if (patch.theme && patch.theme !== getSettings().theme && document.startViewTransition && getSettings().motion !== 'off') {
+    document.startViewTransition(() => { setSettings(patch); if (app.applyThemeNow) app.applyThemeNow(); bump(); });
+    return;
+  }
+  setSettings(patch);
+  bump();
+}

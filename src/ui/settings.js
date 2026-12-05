@@ -76,6 +76,10 @@ export const DEFAULTS = {
   spellcheck: true,
 
   checkOnStart: true,
+  indexAll: true,             // ladda ner alla brev för snabb sökning
+  autoServerSearch: true,     // sök automatiskt på servern i brev som inte laddats ner än
+  motion: 'full',             // full | reduced | off – animationer
+  modernize: true,            // rundade hörn och mjuka skuggor även i klassiska teman
   notify: true,
   sound: false,
   maxBodyKB: 600,

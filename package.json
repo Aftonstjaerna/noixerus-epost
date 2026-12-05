@@ -1,10 +1,10 @@
 {
   "name": "noixerus-epost",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Noixerus E-post – e-postprogram för Windows, macOS och Android",
   "main": "electron/main.cjs",
   "scripts": {
-    "test": "node test/engine.test.mjs && node test/sync-pop.test.mjs",
+    "test": "node test/engine.test.mjs && node test/sync-pop.test.mjs && N=5000 node test/search.test.mjs",
     "build": "node build.mjs",
     "start": "node build.mjs && electron .",
     "dist:win": "node build.mjs --prod && electron-builder --win",

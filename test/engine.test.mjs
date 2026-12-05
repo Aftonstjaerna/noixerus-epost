@@ -149,6 +149,21 @@ await t('Motor: skapa, byt namn och ta bort mapp med åäö', async () => {
   assert.ok(!mail.getFolders(acc.id).find((f) => f.path === 'Kvitton 2026'));
 });
 
+await t('Indexering: hämtar äldre brev och all text', async () => {
+  const acc2 = newAccount({ email: 'test2@example.com', incoming: { host: '127.0.0.1', port: 11143, security: 'none', user: 'testuser' }, smtp: { host: '127.0.0.1', port: 11025, security: 'none' }, syncCount: 1, bodyCount: 0 });
+  await saveAccount(acc2, { pass: 'testpass' });
+  await mail.syncFolderList(acc2);
+  await mail.syncBox(acc2, 'INBOX', { bodies: false });
+  assert.equal((await store.getBox(acc2.id, 'INBOX')).length, 1);
+  await mail.indexAccount(acc2);
+  const box = await store.getBox(acc2.id, 'INBOX');
+  assert.ok(box.length >= 1 && box.every((m) => m.bodyState), 'alla brev har text');
+  const st = mail.indexStatus.get(acc2.id);
+  assert.equal(st.complete, true);
+  assert.ok(await store.getText(box[0].key) !== undefined);
+  await mail.disconnect(acc2.id);
+});
+
 console.log(`\n${ok} test godkända`);
 await mail.disconnect(acc.id);
 server.close(); smtp.close();

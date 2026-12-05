@@ -26,7 +26,7 @@ const BASE_LIGHT = {
   tb: '#f5f6f8', tbFg: '#1f2328', title: '#e9ebef', titleFg: '#1f2328', titleIn: '#f1f2f4',
   btn: '#ffffff', btnFg: '#1f2328', btnBorder: '#cfd4dc', input: '#ffffff', inputFg: '#1f2328',
   colhead: '#f3f4f6', colheadFg: '#4b5563', unread: '#111827', flag: '#e11d48', link: '#2563eb',
-  radius: '8px', face: '#e6e6e6', hi: '#ffffff', lo: '#a0a0a0', dk: '#404040',
+  radius: '10px', face: '#e6e6e6', hi: '#ffffff', lo: '#a0a0a0', dk: '#404040',
   ic1: 'none', ic2: 'none', star: '#f59e0b', menu: '#ffffff', menuFg: '#1f2328',
   pill: '#e9ecf2', fab: '', fabFg: '', card: '', mradius: '22px',
   font: SYS, fontList: SYS, fontMsg: SYS, size: '13px',

@@ -1,0 +1,32 @@
+import { _electron as electron } from 'playwright-core';
+import { spawn } from 'node:child_process';
+const srv = spawn('node', ['test/demo-server.mjs'], { stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 1200));
+const app = await electron.launch({ args: ['.', '--no-sandbox', '--user-data-dir=/tmp/noix-ud'] });
+const win = await app.firstWindow();
+const errors = [];
+win.on('pageerror', (e) => errors.push(e.message));
+win.on('console', (m) => { if (!/Content Security/.test(m.text()) && (m.type() === 'error' || m.type() === 'warning')) errors.push(m.text()); });
+await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1360, 860));
+const shot = async (n) => { await win.waitForTimeout(400); await win.screenshot({ path: `/tmp/shots/s-${n}.png` }); console.log('bild', n); };
+await win.evaluate((th) => { const s = JSON.parse(localStorage.getItem('noix.settings.v1') || '{}'); s.theme = th; localStorage.setItem('noix.settings.v1', JSON.stringify(s)); }, process.env.TH || 'noix-ljus');
+await win.reload();
+await win.waitForSelector('.mrow', { timeout: 20000 });
+// vänta på indexering
+for (let i = 0; i < 40; i++) { const st = await win.evaluate(() => JSON.stringify([...window.__noix.mail.indexStatus.values()].map((x) => x.phase))); if (/klart/.test(st)) break; await win.waitForTimeout(500); }
+console.log('index:', await win.evaluate(() => JSON.stringify([...window.__noix.mail.indexStatus.entries()].map(([k, v]) => [v.phase, v.headers, v.texts]))));
+await win.fill('.search input', 'kanelbullar');
+await win.waitForTimeout(600);
+console.log('träffar kanelbullar:', await win.evaluate(() => window.__noix.app.rows.length), await win.evaluate(() => JSON.stringify(window.__noix.app.searchInfo)));
+await shot('kanelbullar');
+await win.fill('.search input', 'Månadsbrev nummer 3');
+await win.waitForTimeout(600);
+console.log('träffar månadsbrev 3:', await win.evaluate(() => window.__noix.app.rows.map((m) => m.subject).join(' | ')));
+await win.fill('.search input', 'bedömningsstöd');
+await win.waitForTimeout(400);
+await shot('bedomning');
+await win.fill('.search input', 'stöd');
+await win.waitForTimeout(1500);
+console.log('träffar "stöd" (inne i ord):', await win.evaluate(() => window.__noix.app.rows.length));
+console.log('FEL:', errors.length ? errors.join('\n') : 'inga');
+await app.close(); srv.kill(); process.exit(0);

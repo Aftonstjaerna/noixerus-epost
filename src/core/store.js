@@ -7,18 +7,34 @@ export const msgKey = (acc, folder, uid) => acc + '\u0001' + folder + '\u0001' +
 export function openDb(name = 'noixerus-epost') {
   if (dbp) return dbp;
   dbp = new Promise((resolve, reject) => {
-    const r = indexedDB.open(name, 1);
-    r.onupgradeneeded = () => {
+    const r = indexedDB.open(name, 2);
+    r.onupgradeneeded = (ev) => {
       const db = r.result;
-      const m = db.createObjectStore('messages', { keyPath: 'key' });
-      m.createIndex('box', 'box');
-      m.createIndex('acc', 'accountId');
-      m.createIndex('msgid', 'msgId');
-      db.createObjectStore('bodies', { keyPath: 'key' });
-      const f = db.createObjectStore('folders', { keyPath: 'key' });
-      f.createIndex('acc', 'accountId');
-      db.createObjectStore('contacts', { keyPath: 'address' });
-      db.createObjectStore('kv', { keyPath: 'k' });
+      if (ev.oldVersion < 1) {
+        const m = db.createObjectStore('messages', { keyPath: 'key' });
+        m.createIndex('box', 'box');
+        m.createIndex('acc', 'accountId');
+        m.createIndex('msgid', 'msgId');
+        db.createObjectStore('bodies', { keyPath: 'key' });
+        const f = db.createObjectStore('folders', { keyPath: 'key' });
+        f.createIndex('acc', 'accountId');
+        db.createObjectStore('contacts', { keyPath: 'address' });
+        db.createObjectStore('kv', { keyPath: 'k' });
+      }
+      if (ev.oldVersion < 2) {
+        // Version 2: brödtexten ligger i en egen lagring så att listor laddas snabbt
+        const texts = db.createObjectStore('texts', { keyPath: 'key' });
+        if (ev.oldVersion >= 1) {
+          const ms = r.transaction.objectStore('messages');
+          ms.openCursor().onsuccess = (e) => {
+            const c = e.target.result;
+            if (!c) return;
+            const v = c.value;
+            if (v.text) { texts.put({ key: v.key, text: v.text }); delete v.text; c.update(v); }
+            c.continue();
+          };
+        }
+      }
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
@@ -41,10 +57,35 @@ async function tx(stores, mode, fn) {
   });
 }
 
+// Lyssnare för sökindexet: ('put', [poster med text]) / ('del', [nycklar])
+const changeListeners = new Set();
+export function onStoreChange(fn) { changeListeners.add(fn); return () => changeListeners.delete(fn); }
+function changed(type, data) { for (const f of changeListeners) try { f(type, data); } catch (e) {} }
+
 export const store = {
   async putMessages(list) {
     if (!list.length) return;
-    await tx(['messages'], 'readwrite', (t) => { const s = t.objectStore('messages'); for (const m of list) s.put(m); });
+    const clean = [];
+    await tx(['messages', 'texts'], 'readwrite', (t) => {
+      const s = t.objectStore('messages'), tx2 = t.objectStore('texts');
+      for (const m of list) {
+        const { text, _hay, _tid, _thread, _unreadInThread, ...rec } = m;
+        s.put(rec);
+        if (text) tx2.put({ key: m.key, text });
+        clean.push(text ? { ...rec, text } : rec);
+      }
+    });
+    changed('put', clean);
+  },
+  async getText(key) {
+    const r = await tx(['texts'], 'readonly', (t) => req(t.objectStore('texts').get(key)));
+    return r ? r.text : '';
+  },
+  async getMany(keys) {
+    return tx(['messages'], 'readonly', (t) => Promise.all(keys.map((k) => req(t.objectStore('messages').get(k)))));
+  },
+  async countAccount(acc) {
+    return tx(['messages'], 'readonly', (t) => req(t.objectStore('messages').index('acc').count(acc)));
   },
   async getMessage(key) {
     return tx(['messages'], 'readonly', (t) => req(t.objectStore('messages').get(key)));
@@ -62,19 +103,22 @@ export const store = {
     return tx(['messages'], 'readonly', (t) => req(t.objectStore('messages').index('msgid').getAll(id)));
   },
   async updateMessage(key, patch) {
-    return tx(['messages'], 'readwrite', async (t) => {
+    const m = await tx(['messages'], 'readwrite', async (t) => {
       const s = t.objectStore('messages');
       const m = await req(s.get(key));
       if (m) { Object.assign(m, patch); s.put(m); }
       return m;
     });
+    if (m) changed('put', [m]);
+    return m;
   },
   async deleteMessages(keys) {
     if (!keys.length) return;
-    await tx(['messages', 'bodies'], 'readwrite', (t) => {
-      const s = t.objectStore('messages'), b = t.objectStore('bodies');
-      for (const k of keys) { s.delete(k); b.delete(k); }
+    await tx(['messages', 'bodies', 'texts'], 'readwrite', (t) => {
+      const s = t.objectStore('messages'), b = t.objectStore('bodies'), x = t.objectStore('texts');
+      for (const k of keys) { s.delete(k); b.delete(k); x.delete(k); }
     });
+    changed('del', keys);
   },
   async clearBox(acc, folder) {
     const keys = (await this.getBox(acc, folder)).map((m) => m.key);

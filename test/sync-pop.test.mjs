@@ -77,7 +77,7 @@ await mail.fullSync(pacc);
 const inbox = await store.getBox(pacc.id, 'INBOX');
 assert.equal(inbox.length, 2);
 const p1 = inbox.find((m) => m.subject === 'Hej via POP');
-assert.match(p1.text, /Första brevet\n\.punkt/);
+assert.match(await store.getText(p1.key), /Första brevet\n\.punkt/);
 assert.equal(deleted.size, 2);
 // andra synken ska inte dubblera
 await mail.fullSync(pacc);

@@ -365,6 +365,12 @@ function MdiLayout({ e }) {
   );
 }
 
+function closeDrawer() {
+  if (app.drawerClosing) return;
+  app.drawerClosing = true; bump();
+  setTimeout(() => { app.drawer = false; app.drawerClosing = false; bump(); }, 200);
+}
+
 function mobileMenu(ev) {
   openMenu(ev, [
     { label: 'Markera alla', action: selectAll },
@@ -380,7 +386,7 @@ function mobileMenu(ev) {
 
 function MobileLayout({ e }) {
   const t = viewTitle();
-  const style = e.themeObj.mobile || 'basic';
+  const style = e.themeObj.mobile || 'oneui';
   const [q, setQ] = useState(app.query);
   const [searching, setSearching] = useState(!!app.query);
   const run = useMemo(() => debounce((val) => { app.query = val.trim(); app.serverHits = null; refreshList(); }, 250), []);
@@ -389,7 +395,8 @@ function MobileLayout({ e }) {
     return <div class="main"><Composer key={c.id} draft={c} /></div>;
   }
   if (app.mobileScreen === 'message' && app.openKey) {
-    return <div class="main"><MessageView messageKey={app.openKey} swipe={getSettings().swipeReader !== false} onClose={() => { app.mobileScreen = 'list'; app.openKey = null; bump(); }} /></div>;
+    app._fromMessage = true;
+    return <div class="main"><MessageView enter messageKey={app.openKey} swipe={getSettings().swipeReader !== false} onClose={() => { app.mobileScreen = 'list'; app.openKey = null; bump(); }} /></div>;
   }
   const title = typeof t === 'string' ? t : t.title;
   const sub = typeof t === 'string' ? (getAccounts().length > 1 ? 'Alla konton' : (getAccounts()[0] ? getAccounts()[0].name || getAccounts()[0].email : '')) : t.sub;
@@ -475,7 +482,7 @@ function MobileLayout({ e }) {
   return (
     <>
       {header}
-      <div class="main mlistwrap"><MessageList style={{ flex: 1, border: 0 }} showHead={!!app.query} listStyle="mobile" /></div>
+      <div class={'main mlistwrap' + (app._fromMessage ? ' enter' : '')} ref={() => { app._fromMessage = false; }}><MessageList style={{ flex: 1, border: 0 }} showHead={!!app.query} listStyle="mobile" /></div>
       {style === 'ios' ? (
         <div class="mbottombar">
           <button class="iconbtn" onClick={() => actions.checkMail()}><Icon name="refresh" size={20} /></button>
@@ -489,8 +496,8 @@ function MobileLayout({ e }) {
       )}
       {app.drawer ? (
         <>
-          <div class="drawer-bg" onClick={() => { app.drawer = false; bump(); }} />
-          <div class="drawer sidebar">
+          <div class={'drawer-bg' + (app.drawerClosing ? ' closing' : '')} onClick={closeDrawer} />
+          <div class={'drawer sidebar' + (app.drawerClosing ? ' closing' : '')}>
             <div class="mtop" style={{ background: 'transparent', color: 'inherit' }}><div class="t">Noixerus E-post</div><button class="iconbtn" onClick={() => openDialog({ type: 'settings' })}><Icon name="settings" /></button></div>
             <div style={{ overflow: 'auto', flex: 1 }}><FolderTree /></div>
             <div style={{ padding: '10px' }}><button class="btn" style={{ width: '100%' }} onClick={() => { app.drawer = false; openDialog({ type: 'account' }); }}><Icon name="plus" size={16} />Lägg till konto</button></div>
@@ -569,7 +576,8 @@ export function App() {
 
   const t = viewTitle();
   const title = `Noixerus E-post ${VERSION} – ${typeof t === 'string' ? t : t.title + ' (' + t.sub + ')'}`;
-  const cls = ['app', 'app-frame', 'chrome-' + e.themeObj.chrome, 'layout-' + e.layout, 'tb-' + e.toolbar, 'density-' + s.density, e.themeObj.dark ? 'is-dark' : 'is-light', mobile ? 'mobile mstyle-' + (e.themeObj.mobile || 'basic') : 'desktop'].join(' ');
+  app.applyThemeNow = () => { const s2 = getSettings(); applyTheme(s2, effective(s2, app.mobile)); };
+  const cls = ['app', 'app-frame', 'chrome-' + e.themeObj.chrome, 'layout-' + e.layout, 'tb-' + e.toolbar, 'density-' + s.density, e.themeObj.dark ? 'is-dark' : 'is-light', mobile ? 'mobile mstyle-' + (e.themeObj.mobile || 'oneui') : 'desktop', 'motion-' + (s.motion === 'off' ? 'off' : 'full'), s.modernize !== false ? 'modern-touch' : ''].join(' ');
   let body;
   switch (e.layout) {
     case 'mobile': body = <MobileLayout e={e} />; break;

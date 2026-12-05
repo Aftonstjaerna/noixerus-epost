@@ -22,6 +22,12 @@ const ALIASES = {
 };
 
 const hayCache = new WeakMap();
+const shortCache = new Map();
+function shortRe(v) {
+  let r = shortCache.get(v);
+  if (!r) { r = new RegExp('(^|[^\\p{L}\\p{N}])' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'u'); shortCache.set(v, r); }
+  return r;
+}
 export function norm(s) { return String(s || '').toLowerCase(); }
 
 export function parseQuery(q) {
@@ -63,7 +69,7 @@ function parseDate(s) {
 }
 
 // m: meddelandeposten från store. ctx: {folderName(m), accountName(m)}
-export function matches(m, terms, ctx = {}) {
+export function matches(m, terms, ctx = {}, hayStr) {
   for (const t of terms) {
     let ok;
     const v = t.value;
@@ -90,9 +96,10 @@ export function matches(m, terms, ctx = {}) {
       case 'smaller': ok = (m.size || 0) < parseSize(v); break;
       case 'filename': ok = norm(m.attNames).includes(v); break;
       default: {
-        let hay = hayCache.get(m);
+        let hay = hayStr || hayCache.get(m);
         if (!hay) { hay = norm([m.subject, m.fromName, m.fromAddr, m.toStr, m.ccStr, m.attNames, m.text || m.snippet].join('\n')); hayCache.set(m, hay); }
-        ok = hay.includes(v);
+        // korta sökord (t.ex. "3") måste stå i början av ett ord
+        ok = v.length <= 2 ? shortRe(v).test(hay) : hay.includes(v);
       }
     }
     if (t.neg ? ok : !ok) return false;

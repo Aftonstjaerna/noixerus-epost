@@ -164,3 +164,14 @@ export function Avatar({ name, addr, size = 34 }) {
   for (const c of String(addr || name || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return <div class="avatar" style={{ background: `hsl(${h % 360} 50% 50%)`, width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.38) + 'px' }}>{t}</div>;
 }
+
+// Markerar sökträffar i en text
+export function Hl({ text, terms }) {
+  const t = String(text || '');
+  if (!terms || !terms.length || !t) return t;
+  const esc = terms.filter((x) => x && x.length > 0).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!esc.length) return t;
+  const re = new RegExp('(' + esc.join('|') + ')', 'gi');
+  const parts = t.split(re);
+  return parts.map((p, i) => (i % 2 ? <mark class="hl">{p}</mark> : p));
+}

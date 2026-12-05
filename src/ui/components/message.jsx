@@ -298,7 +298,7 @@ function useSwipeNav(paneRef, messageKey, enabled) {
   });
 }
 
-export function MessageView({ messageKey, onClose, standalone, swipe }) {
+export function MessageView({ messageKey, onClose, standalone, swipe, enter }) {
   const paneRef = useRef();
   const [state, setState] = useState({ loading: true });
   const row = rowByKey(messageKey);
@@ -325,16 +325,21 @@ export function MessageView({ messageKey, onClose, standalone, swipe }) {
   }, [messageKey, row && row.flags.join(), row && row._thread && row._thread.length]);
 
   useSwipeNav(paneRef, messageKey, swipe && !state.loading);
-  if (state.loading) return <div class="pane readpane grow" ref={paneRef}><div class="empty">Hämtar brevet…</div></div>;
-  if (state.error) return <div class="pane readpane grow" ref={paneRef}><div class="empty"><div class="big">⚠</div>{state.error}</div></div>;
+  const cls = 'pane readpane grow' + (enter ? ' enter' : '');
+  if (state.loading) return (
+    <div class={cls} ref={paneRef}>
+      <div class="skel"><i class="h" /><div class="row"><i class="circ" /><div style={{ flex: 1 }}><i class="s" /><i class="m" /></div></div><i /><i class="m" /><i /><i class="s" /><i class="m" /></div>
+    </div>
+  );
+  if (state.error) return <div class={cls} ref={paneRef}><div class="empty"><div class="big">⚠</div>{state.error}</div></div>;
   const main = state.items[state.items.length - 1].m;
   const m = state.m;
   const idx = app.rows.findIndex((x) => x.key === messageKey);
   return (
-    <div class="pane readpane grow" ref={paneRef}>
+    <div class={cls} ref={paneRef}>
       {swipe && idx >= 0 ? <div class="mpos">{idx + 1} av {app.rows.length}</div> : null}
       <MessageActions m={thread ? main : m} onClose={onClose} />
-      <div class="msg-scroll">
+      <div class="msg-scroll"><div class="msg-anim" key={messageKey}>
         {state.items.length === 1 ? (
           <>
             <Header m={state.items[0].m} parsed={state.items[0].parsed} />
@@ -357,7 +362,7 @@ export function MessageView({ messageKey, onClose, standalone, swipe }) {
             })}
           </>
         )}
-      </div>
+      </div></div>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { getAccount, getAccounts, isGmail } from '../../core/accounts.js';
 import { mail, ROLE_NAMES } from '../../core/mail.js';
 import { platform } from '../../core/platform.js';
 import { fmtDate, fmtSize, colorFor, modKey } from '../util.js';
-import { Avatar } from './common.jsx';
+import { Avatar, Hl } from './common.jsx';
 import { replyDraft, openComposer, draftFromExisting } from '../compose.js';
 
 export function rowHeight(style, s) {
@@ -17,6 +17,11 @@ export function rowHeight(style, s) {
   if (style === 'twoline') return Math.round((fs * 3.1 + 14) * base);
   const lines = s.snippetLines || 0;
   return Math.round((fs * (2.75 + lines * 1.33) + 20) * base);
+}
+
+// Visa textutdrag runt första sökträffen i stället för brevets början
+function snippetAround(m) {
+  return m._excerpt || m.snippet || '';
 }
 
 export function moveMenuItems(msgs, copy = false) {
@@ -112,9 +117,9 @@ function TableRow({ m, cols, s, widths, hl }) {
       case 'flag': return <div class={'c fx flagbtn' + (flagged ? ' on' : '')} style={st} onClick={(e) => { e.stopPropagation(); actions.toggleFlag(m._thread || [m]); }}><Icon name={flagged ? 'flagFill' : 'flag'} size={14} /></div>;
       case 'unread': return <div class="c fx" style={st} onClick={(e) => { e.stopPropagation(); actions.setRead(m._thread || [m], !m.flags.includes('\\Seen')); }}><div class="dotbtn" /></div>;
       case 'att': return <div class="c fx muted" style={st}>{m.hasAtt ? <Icon name="attach" size={14} /> : null}</div>;
-      case 'from': return <div class="c from" style={st}>{m.fromName || m.fromAddr}</div>;
+      case 'from': return <div class="c from" style={st}><Hl text={m.fromName || m.fromAddr} terms={app.hl} /></div>;
       case 'to': return <div class="c" style={st}>{(m.to || []).map((a) => a.name || a.address).join(', ')}</div>;
-      case 'subject': return <div class="c subject subj">{m.subject || '(inget ämne)'}{m._thread ? <span class="tcount">{m._thread.length}</span> : null}{s.showLabels && m.labels && m.labels.length ? <span style={{ marginLeft: '6px' }}>{m.labels.slice(0, 3).map((l) => <span class="chip" style={{ background: colorFor(l) + '33' }}>{l}</span>)}</span> : null}</div>;
+      case 'subject': return <div class="c subject subj"><Hl text={m.subject || '(inget ämne)'} terms={app.hl} />{m._thread ? <span class="tcount">{m._thread.length}</span> : null}{s.showLabels && m.labels && m.labels.length ? <span style={{ marginLeft: '6px' }}>{m.labels.slice(0, 3).map((l) => <span class="chip" style={{ background: colorFor(l) + '33' }}>{l}</span>)}</span> : null}</div>;
       case 'date': return <div class="c muted" style={st}>{fmtDate(m.date)}</div>;
       case 'size': return <div class="c muted" style={{ ...st, textAlign: 'right' }}>{fmtSize(m.size)}</div>;
       case 'account': return <div class="c muted" style={st}>{acc ? acc.name || acc.email : ''}</div>;
@@ -140,7 +145,7 @@ function CardRow({ m, s, style }) {
       <div class="mcard">
         <div class="l1">
           {style === 'twoline' && unread ? <span class="unreaddot" style={{ marginTop: 0 }} /> : null}
-          <span class="from">{who}</span>
+          <span class="from"><Hl text={who} terms={app.hl} /></span>
           {m._thread ? <span class="tcount">{m._thread.length}</span> : null}
           <span class="icons">
             {m.hasAtt ? <Icon name="attach" size={13} /> : null}
@@ -150,8 +155,8 @@ function CardRow({ m, s, style }) {
           </span>
           <span class="dt">{fmtDate(m.date)}</span>
         </div>
-        <div class="subj">{m.subject || '(inget ämne)'}{s.showLabels && m.labels && m.labels.length ? <span style={{ marginLeft: '6px' }}>{m.labels.slice(0, 3).map((l) => <span class="chip">{l}</span>)}</span> : null}</div>
-        {style === 'cards' && s.snippetLines > 0 ? <div class="snip" style={{ WebkitLineClamp: s.snippetLines }}>{m.snippet || (m.bodyState ? '' : ' ')}</div> : null}
+        <div class="subj"><Hl text={m.subject || '(inget ämne)'} terms={app.hl} />{s.showLabels && m.labels && m.labels.length ? <span style={{ marginLeft: '6px' }}>{m.labels.slice(0, 3).map((l) => <span class="chip">{l}</span>)}</span> : null}</div>
+        {style === 'cards' && s.snippetLines > 0 ? <div class="snip" style={{ WebkitLineClamp: s.snippetLines }}><Hl text={app.hl ? snippetAround(m) : m.snippet || (m.bodyState ? '' : ' ')} terms={app.hl} /></div> : null}
       </div>
     </>
   );
@@ -174,6 +179,35 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // mobil: dra nedåt överst i listan för att hämta post
+  const ptr = useRef();
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || style !== 'mobile') return;
+    let y0 = null, dy = 0, busy = false;
+    const show = (d, spin) => {
+      const p = ptr.current; if (!p) return;
+      p.style.transition = spin === undefined ? 'none' : 'transform .25s, opacity .25s';
+      p.style.transform = `translateY(${Math.min(90, d) - 50}px) rotate(${d * 3}deg)`;
+      p.style.opacity = String(Math.min(1, d / 60));
+      p.classList.toggle('spin', !!spin);
+    };
+    const ts = (e) => { if (busy || el.scrollTop > 0) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; };
+    const tm = (e) => { if (y0 == null) return; dy = (e.touches[0].clientY - y0) * 0.5; if (dy <= 0 || el.scrollTop > 0) { y0 = null; show(0); return; } show(dy); };
+    const te = () => {
+      if (y0 == null) return; y0 = null;
+      if (dy > 65) {
+        busy = true; show(70, true);
+        actions.checkMail().finally(() => { busy = false; show(0, false); });
+      } else show(0, false);
+    };
+    el.addEventListener('touchstart', ts, { passive: true });
+    el.addEventListener('touchmove', tm, { passive: true });
+    el.addEventListener('touchend', te, { passive: true });
+    return () => { el.removeEventListener('touchstart', ts); el.removeEventListener('touchmove', tm); el.removeEventListener('touchend', te); };
+  }, [style]);
+  const lastTop = useRef(0);
 
   // håll fokuserad rad synlig
   useEffect(() => {
@@ -216,7 +250,7 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
         <div class="list-head">
           <div style={{ flex: 1, minWidth: 0 }}>
             <div class="ttl">{app.query ? 'Sökresultat' : title}</div>
-            <div class="sub">{app.query ? `${rows.length} träffar för "${app.query}"` : `${app.messages.length} brev${unread ? ', ' + unread + ' olästa' : ''}${sub ? ' · ' + sub : ''}`}</div>
+            <div class="sub">{app.query ? `${rows.length} ${rows.length === 1 ? "träff" : "träffar"} för "${app.query}"` : `${app.messages.length} brev${unread ? ', ' + unread + ' olästa' : ''}${sub ? ' · ' + sub : ''}`}</div>
           </div>
           <button class="iconbtn" title="Sortering och trådar" onClick={(e) => openMenu(e, [
             { header: 'Sortera efter' },
@@ -230,7 +264,16 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
         </div>
       ) : null}
       {style === 'table' ? <Columns cols={cols} s={s} /> : null}
-      <div class="vlist" tabIndex={0} ref={scroller} onKeyDown={onKey} onScroll={(e) => setScroll({ top: e.target.scrollTop, h: e.target.clientHeight })}>
+      {style === 'mobile' ? <div class="ptr" ref={ptr}><Icon name="refresh" size={22} /></div> : null}
+      <div class="vlist" tabIndex={0} ref={scroller} onKeyDown={onKey} onScroll={(e) => {
+        const top = e.target.scrollTop;
+        setScroll({ top, h: e.target.clientHeight });
+        if (style === 'mobile') {
+          const fab = document.querySelector('.mobile .fab');
+          if (fab && Math.abs(top - lastTop.current) > 6) fab.classList.toggle('hide', top > lastTop.current && top > 80);
+          lastTop.current = top;
+        }
+      }}>
         <div class="inner" style={{ height: rows.length * rh + 'px' }}>
           {rows.slice(first, last).map((m, i) => {
             const idx = first + i;
@@ -267,10 +310,14 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
         {!rows.length ? <div class="list-empty">{app.query ? 'Inga träffar här.' : app.loading ? 'Laddar…' : 'Inga brev'}</div> : null}
       </div>
       {app.query ? (
-        <div class="list-foot">
-          <span style={{ flex: 1 }}>{app.searchAll ? 'Söker i alla mappar' : 'Söker i den här vyn'}</span>
-          <button onClick={() => { app.searchAll = !app.searchAll; refreshList(); }}>{app.searchAll ? 'Bara den här vyn' : 'Sök i alla mappar'}</button>
-          <button disabled={app.searching} onClick={() => actions.serverSearch()}>{app.searching ? 'Söker…' : 'Sök på servern'}</button>
+        <div class="list-foot sfoot">
+          <span style={{ flex: 1 }}>
+            {app.searchInfo ? `${app.searchInfo.total} ${app.searchInfo.total === 1 ? "träff" : "träffar"} · ${app.searchInfo.ms} ms` : ''}
+            {app.searching ? <span class="srv"><Icon name="refresh" size={12} className="spin" /> söker på servern…</span> : app.serverHits ? <span class="srv">+ servern ({app.serverHits.length})</span> : null}
+            {app.searchInfo && !app.searchInfo.ready ? <span class="srv">· indexet laddas…</span> : null}
+          </span>
+          <button onClick={() => { app.searchAll = !app.searchAll; refreshList(); }}>{app.searchAll ? 'Bara i den här vyn' : 'Sök överallt'}</button>
+          {!app.searching && !app.serverHits ? <button onClick={() => actions.serverSearch()}>Sök på servern</button> : null}
         </div>
       ) : null}
     </div>
@@ -395,16 +442,16 @@ function MobileRow({ m, s }) {
       {s.showAvatars ? (msel ? <div class="avatar mcheck"><Icon name="check" size={20} /></div> : <Avatar name={isSent ? (m.to && m.to[0] && m.to[0].name) : m.fromName} addr={isSent ? (m.to && m.to[0] && m.to[0].address) : m.fromAddr} size={42} />) : msel ? <div class="avatar mcheck small"><Icon name="check" size={16} /></div> : null}
       <div class="mcard">
         <div class="l1">
-          <span class="from">{who}</span>
+          <span class="from"><Hl text={who} terms={app.hl} /></span>
           {m._thread ? <span class="tcount">{m._thread.length}</span> : null}
           {m.flags.includes('\\Answered') ? <Icon name="reply" size={15} className="mi-ic" /> : null}
           {m.hasAtt ? <Icon name="attach" size={16} className="mi-ic" /> : null}
           <span class="dt">{fmtDate(m.date)}</span>
           <span class="chev"><Icon name="chevronRight" size={14} /></span>
         </div>
-        <div class="subj">{m.priority === 'high' ? <b style={{ color: 'var(--flag)' }}>! </b> : null}{m.subject || '(inget ämne)'}</div>
+        <div class="subj">{m.priority === 'high' ? <b style={{ color: 'var(--flag)' }}>! </b> : null}<Hl text={m.subject || '(inget ämne)'} terms={app.hl} /></div>
         <div class="l3">
-          <div class="snip" style={{ WebkitLineClamp: Math.max(1, s.snippetLines || 1) }}>{m.snippet || ' '}</div>
+          <div class="snip" style={{ WebkitLineClamp: Math.max(1, s.snippetLines || 1) }}><Hl text={app.hl ? snippetAround(m) : m.snippet || ' '} terms={app.hl} /></div>
           <button class={'mstar' + (flagged ? ' on' : '')} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); actions.toggleFlag(m._thread || [m]); }}>
             <Icon name={flagged ? 'starFill' : 'star'} size={26} />
           </button>

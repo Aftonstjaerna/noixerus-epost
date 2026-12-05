@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import './styles.css';
 import './chrome.css';
+import './motion.css';
 import { setPlatform, platform } from '../core/platform.js';
 import { loadAccounts, getAccounts } from '../core/accounts.js';
 import { mail } from '../core/mail.js';
@@ -9,6 +10,7 @@ import { getSettings, maybeSurprise, setSettings } from './settings.js';
 import { App, StandaloneCompose, StandaloneMessage } from './app.jsx';
 import { app, bump, refreshList, setView, toast } from './state.js';
 import { debounce } from './util.js';
+import { startIndex, onIndexState } from '../core/searchclient.js';
 import { themeById } from './themes.js';
 import { electronPlatform } from '../platform/electron-renderer.js';
 import { androidPlatform } from '../platform/android.js';
@@ -37,6 +39,7 @@ async function boot() {
 
   await loadAccounts();
   await Promise.all(getAccounts().map((a) => mail.loadFolders(a)));
+  if (!composeId && !messageKey) startIndex('search-worker.js');
 
   const refresh = debounce(() => refreshList(), 250);
   mail.on('messages', refresh);
@@ -44,6 +47,8 @@ async function boot() {
   mail.on('flags', refresh);
   mail.on('folders', () => bump());
   mail.on('status', () => bump());
+  mail.on('index', debounce(() => bump(), 400));
+  onIndexState(debounce(() => { bump(); if (app.query) refreshList(); }, 300));
   mail.on('error', (m) => toast(m, { err: true }));
   mail.on('newmail', (acc, list) => {
     if (!getSettings().notify) return;

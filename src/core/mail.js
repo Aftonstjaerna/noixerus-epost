@@ -8,7 +8,7 @@ import { getAccount, getAccounts, getSecret, setSecret, saveAccount, isGmail, au
 import { oauthRefresh } from './oauth.js';
 import { parseQuery, toImapSearch } from './search.js';
 import { platform } from './platform.js';
-import { enc } from './bytes.js';
+import { enc, sleep } from './bytes.js';
 import PostalMime from 'postal-mime';
 
 const HEADER_FIELDS = 'FROM TO CC SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES REPLY-TO CONTENT-TYPE X-PRIORITY LIST-UNSUBSCRIBE';
@@ -57,6 +57,8 @@ class MailService extends Emitter {
     this.timers = new Map();
     this.locks = new Map();
     this.logs = [];
+    this.indexStatus = new Map(); // accId -> {phase, headers, texts, total, complete}
+    this.indexing = new Set();
   }
 
   log(line) {
@@ -129,6 +131,10 @@ class MailService extends Emitter {
 
   // ---------- Mappar ----------
   async loadFolders(acc) {
+    if (!this.indexStatus.has(acc.id)) {
+      const st = await store.kvGet('index:' + acc.id).catch(() => null);
+      if (st) this.indexStatus.set(acc.id, st);
+    }
     if (acc.type === 'pop3') {
       const f = POP_FOLDERS.map((x) => ({ ...x, key: acc.id + '|' + x.path, accountId: acc.id, delimiter: '/', flags: [], local: true }));
       this.folders.set(acc.id, f);
@@ -274,7 +280,9 @@ class MailService extends Emitter {
           const updates = [];
           const removed = [];
           if (cached.length) {
-            const minUid = cached.reduce((n, m) => Math.min(n, m.uid), Infinity);
+            // vid vanlig koll räcker de 1500 senaste; vid fullständig synk (opts.full) kontrolleras allt
+            const sortedUids = cached.map((m) => m.uid).sort((a, b) => b - a);
+            const minUid = opts.full ? sortedUids[sortedUids.length - 1] : sortedUids[Math.min(sortedUids.length, 1500) - 1];
             const fl = info.exists ? await c.fetch(`${minUid}:${maxUid}`, 'UID FLAGS' + (isGmail(acc) ? ' X-GM-LABELS' : '')) : [];
             const seen = new Set();
             for (const f of fl) {
@@ -287,7 +295,7 @@ class MailService extends Emitter {
                 updates.push({ ...m, flags: nf, labels: nl, gmLabels: f.labels || m.gmLabels });
               }
             }
-            for (const m of cached) if (!seen.has(m.uid)) removed.push(m.key);
+            for (const m of cached) if (m.uid >= minUid && !seen.has(m.uid)) removed.push(m.key);
           }
           const records = [];
           for (const f of fresh) if (f.uid && !known.has(f.uid)) records.push(await this.recordFromFetch(acc, path, f, info.uidValidity));
@@ -340,12 +348,12 @@ class MailService extends Emitter {
     }
   }
 
-  async enrich(m, raw) {
+  async enrich(m, raw, partial) {
     try {
       const p = await parseMessage(raw);
       const text = p.text || htmlToText(p.html);
       m.snippet = makeSnippet(text);
-      m.text = text.slice(0, 30000);
+      m.text = text.slice(0, 60000);
       const atts = (p.attachments || []).filter((a) => a.disposition === 'attachment' || (a.filename && !a.contentId) || (a.filename && !/^image\//.test(a.mimeType)));
       m.attNames = atts.map((a) => a.filename).join(' ');
       if (atts.length) m.hasAtt = true;
@@ -440,10 +448,10 @@ class MailService extends Emitter {
       }
       if (target === g.folder) continue;
       if (g.acc.type === 'pop3') {
-        const bodies = [];
-        for (const m of g.msgs) bodies.push(await store.getBody(m.key).catch(() => null));
+        const bodies = [], texts = [];
+        for (const m of g.msgs) { bodies.push(await store.getBody(m.key).catch(() => null)); texts.push(await store.getText(m.key).catch(() => '')); }
         await store.deleteMessages(g.msgs.map((m) => m.key));
-        const moved = g.msgs.map((m) => ({ ...m, folder: target, box: boxKey(g.acc.id, target), key: msgKey(g.acc.id, target, m.uid) }));
+        const moved = g.msgs.map((m, i) => ({ ...m, text: texts[i] || undefined, folder: target, box: boxKey(g.acc.id, target), key: msgKey(g.acc.id, target, m.uid) }));
         await store.putMessages(moved);
         for (let i = 0; i < moved.length; i++) if (bodies[i]) await store.putBody(moved[i].key, bodies[i]);
         this.emit('messages', g.acc.id, g.folder);
@@ -704,6 +712,95 @@ class MailService extends Emitter {
     return r && r.uid ? msgKey(acc.id, drafts.path, r.uid) : null;
   }
 
+  // ---------- Fullständig indexering: ladda ner rubriker och text för ALLA brev ----------
+  indexFolders(acc) {
+    const fs = this.getFolders(acc.id).filter((f) => !f.noselect && !(acc.hiddenFolders || []).includes(f.path));
+    if (isGmail(acc)) {
+      // i Gmail finns allt i "Alla brev"; papperskorg och skräppost ligger utanför
+      const pick = fs.filter((f) => ['all', 'trash', 'junk', 'inbox', 'sent'].includes(f.role));
+      return pick.length ? pick : fs;
+    }
+    return fs;
+  }
+
+  setIndex(acc, patch) {
+    this.indexStatus.set(acc.id, { ...(this.indexStatus.get(acc.id) || {}), ...patch });
+    this.emit('index', acc.id);
+  }
+
+  async indexAccount(acc) {
+    if (!acc.enabled || acc.type === 'pop3' || this.indexing.has(acc.id)) return;
+    if (globalThis.__noixSettings && globalThis.__noixSettings.indexAll === false) { this.setIndex(acc, { complete: false, phase: 'av' }); return; }
+    this.indexing.add(acc.id);
+    const pause = () => sleep(40);
+    let headers = 0, texts = 0, totalMsgs = 0;
+    try {
+      const folders = this.indexFolders(acc);
+      this.setIndex(acc, { phase: 'rubriker', complete: false, folders: folders.length, headers, texts });
+      for (const f of folders) {
+        // 1. rubriker för alla äldre brev
+        const cached = await store.getBox(acc.id, f.path);
+        const have = new Set(cached.map((m) => m.uid));
+        const minUid = cached.reduce((n, m) => Math.min(n, m.uid), Infinity);
+        const { uids, uidValidity, exists } = await this.lock(acc.id, () => this.withImap(acc, async (c) => {
+          const info = await c.select(f.path);
+          if (!info.exists) return { uids: [], uidValidity: info.uidValidity, exists: 0 };
+          if (minUid <= 1) return { uids: [], uidValidity: info.uidValidity, exists: info.exists };
+          const u = await c.search([minUid === Infinity ? 'ALL' : `UID 1:${minUid - 1}`]).catch(() => []);
+          return { uids: u, uidValidity: info.uidValidity, exists: info.exists };
+        }));
+        totalMsgs += exists;
+        if (cached.length && cached[0].uidValidity !== uidValidity) continue; // vanlig synk tar hand om det
+        const missing = uids.filter((u) => !have.has(u)).sort((a, b) => b - a);
+        for (let i = 0; i < missing.length; i += 300) {
+          const chunk = missing.slice(i, i + 300);
+          const got = await this.lock(acc.id, () => this.withImap(acc, async (c) => {
+            await c.select(f.path);
+            return c.fetch(chunk.join(','), this.fetchItems(acc));
+          }));
+          const recs = [];
+          for (const x of got) if (x.uid) recs.push(await this.recordFromFetch(acc, f.path, x, uidValidity));
+          await store.putMessages(recs);
+          headers += recs.length;
+          this.setIndex(acc, { headers, total: totalMsgs });
+          this.emit('messages', acc.id, f.path);
+          await pause();
+        }
+      }
+      // 2. brödtext för alla brev som saknar den
+      this.setIndex(acc, { phase: 'text', total: totalMsgs });
+      for (const f of folders) {
+        const todo = (await store.getBox(acc.id, f.path)).filter((m) => !m.bodyState).sort((a, b) => b.date - a.date);
+        for (let i = 0; i < todo.length; i += 25) {
+          const batch = todo.slice(i, i + 25);
+          const got = await this.lock(acc.id, () => this.withImap(acc, async (c) => {
+            await c.select(f.path);
+            return c.fetch(batch.map((m) => m.uid).join(','), 'UID BODY.PEEK[]<0.262144>');
+          })).catch(() => []);
+          const upd = [];
+          for (const x of got) {
+            const m = batch.find((y) => y.uid === x.uid);
+            if (!m || !x.source) continue;
+            upd.push(await this.enrich({ ...m }, x.source, x.source.length < (m.size || 0)));
+          }
+          // brev som inte gick att hämta markeras så att de inte försöks igen hela tiden
+          for (const m of batch) if (!upd.find((u) => u.key === m.key)) upd.push({ ...m, bodyState: 2 });
+          await store.putMessages(upd);
+          texts += upd.length;
+          this.setIndex(acc, { texts });
+          await pause();
+        }
+      }
+      this.setIndex(acc, { phase: 'klart', complete: true, finished: Date.now() });
+      store.kvSet('index:' + acc.id, this.indexStatus.get(acc.id)).catch(() => {});
+    } catch (e) {
+      this.log(`[${acc.email}] Indexering avbröts: ${e.message}`);
+      this.setIndex(acc, { phase: 'fel', error: e.message });
+    } finally {
+      this.indexing.delete(acc.id);
+    }
+  }
+
   // ---------- Bakgrundskoll ----------
   async fullSync(acc, { notify = false } = {}) {
     if (!acc.enabled) return;
@@ -722,8 +819,13 @@ class MailService extends Emitter {
       }
       const inbox = this.folderByRole(acc, 'inbox');
       if (inbox) {
-        const r = await this.syncBox(acc, inbox.path);
+        const r = await this.syncBox(acc, inbox.path, { full: !this._fullDone?.has(acc.id) });
+        (this._fullDone ||= new Set()).add(acc.id);
         if (notify) this.notifyNew(acc, r.added);
+      }
+      const st = this.indexStatus.get(acc.id);
+      if (!st || (!st.complete && st.phase !== 'rubriker' && st.phase !== 'text') || (st.complete && Date.now() - st.finished > 6 * 3600e3)) {
+        setTimeout(() => this.indexAccount(acc), 3000);
       }
     } catch (e) {
       this.log(`[${acc.email}] FEL ${e.message}`);

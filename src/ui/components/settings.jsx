@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Icon } from '../icons.jsx';
-import { app, bump, closeDialog, openDialog, toast, errToast, confirmDlg, refreshList } from '../state.js';
+import { app, bump, closeDialog, openDialog, toast, errToast, confirmDlg, refreshList, setSetting } from '../state.js';
 import { getSettings, setSettings, resetSettings, replaceSettings, COLUMNS, DEFAULTS } from '../settings.js';
 import { THEMES, THEME_GROUPS, themeById } from '../themes.js';
 import { getAccounts, saveAccount, removeAccount, reorderAccounts } from '../../core/accounts.js';
 import { mail, ROLE_NAMES } from '../../core/mail.js';
 import { store } from '../../core/store.js';
+import { indexState } from '../../core/searchclient.js';
 import { platform } from '../../core/platform.js';
 import { Switch } from './common.jsx';
 import { colorFor } from '../util.js';
@@ -64,6 +65,8 @@ function ThemePage({ s, onSet }) {
       <Row label="Byt till ett slumpvis tema varje gång programmet startar" help={s.lastSurprise ? 'Senast blev det: ' + themeById(s.lastSurprise).name : null}><Tog k="surprise" s={s} onSet={onSet} /></Row>
       {s.surprise ? <Row label="Välj bland"><Sel k="surprisePool" s={s} onSet={onSet} opts={[['alla', 'Alla teman'], ['favoriter', 'Mina favoriter (stjärnmärkta)'], ['retro', 'Bara klassiska (Outlook, Eudora, Pegasus …)'], ['moderna', 'Bara moderna'], ['ljusa', 'Bara ljusa'], ['morka', 'Bara mörka']]} /></Row> : null}
       <Row label="Låt temat bestämma layout, listutseende och verktygsfält" help="Stäng av för att alltid använda dina egna val under Layout & fönster."><Tog k="themeLayout" s={s} onSet={onSet} /></Row>
+      <Row label="Mjuka animationer" help="Övergångar när brev öppnas, menyer visas och teman byts."><Sel k="motion" s={s} onSet={onSet} opts={[['full', 'På'], ['off', 'Av']]} /></Row>
+      <Row label="Modern finish även på klassiska teman" help="Rundade hörn, mjuka skuggor och smala rullister – färgerna och stilen behålls."><Tog k="modernize" s={s} onSet={onSet} /></Row>
       <Row label="Egen accentfärg" help="Lämna tom för temats färg."><span class="row"><input type="color" value={s.accent || '#2563eb'} onInput={(e) => onSet({ accent: e.target.value })} />{s.accent ? <button class="btn small" onClick={() => onSet({ accent: '' })}>Återställ</button> : null}</span></Row>
       <h3>Teman ({THEMES.length} st)</h3>
       <div class="row" style={{ flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
@@ -291,6 +294,17 @@ function AdvancedPage({ s, onSet }) {
       <Row label="Avisera om nya brev"><Tog k="notify" s={s} onSet={onSet} /></Row>
       <Row label="Spela ljud vid ny post"><Tog k="sound" s={s} onSet={onSet} /></Row>
       <Row label="Ladda ner hela brev upp till" help="Hela brevet sparas lokalt för snabb visning och fritextsökning."><Num k="maxBodyKB" s={s} onSet={onSet} min={50} max={20000} step={50} unit="kB" /></Row>
+      <h3>Sökning</h3>
+      <Row label="Ladda ner alla brev för snabb sökning" help="Hämtar rubriker och text för varje brev i alla mappar i bakgrunden, så att sökningen går blixtsnabbt och hittar allt. Tar plats, men bilagor sparas inte."><Tog k="indexAll" s={s} onSet={(p) => { onSet(p); if (p.indexAll) for (const a of getAccounts()) mail.indexAccount(a); }} /></Row>
+      <Row label="Sök automatiskt även på servern" help="Tills allt är nedladdat frågas servern också när du söker."><Tog k="autoServerSearch" s={s} onSet={onSet} /></Row>
+      <div class="card" style={{ marginBottom: '10px' }}>
+        <div class="muted" style={{ marginBottom: '6px' }}>Sökindex: {indexState.ready ? `${indexState.n.toLocaleString('sv-SE')} brev klara att söka i (${indexState.mode})` : `laddas… ${indexState.n.toLocaleString('sv-SE')}`}</div>
+        {getAccounts().filter((a) => a.type !== 'pop3').map((a) => {
+          const st = mail.indexStatus.get(a.id) || {};
+          const txt = st.phase === 'rubriker' ? `hämtar rubriker… ${st.headers || 0} nya${st.total ? ' av ' + st.total.toLocaleString('sv-SE') : ''}` : st.phase === 'text' ? `hämtar text… ${(st.texts || 0).toLocaleString('sv-SE')} brev` : st.complete ? `klart ${st.finished ? new Date(st.finished).toLocaleString('sv-SE') : ''}` : st.phase === 'fel' ? 'avbröts: ' + st.error : st.phase === 'av' ? 'avstängt' : 'väntar';
+          return <div class="row" style={{ padding: '3px 0' }}><span class="ellipsis" style={{ flex: 1 }}><b>{a.name || a.email}</b> – {txt}</span><button class="btn small" onClick={() => { mail.indexStatus.delete(a.id); mail.indexAccount(a); bump(); }}>Indexera om</button></div>;
+        })}
+      </div>
       <h3>Inloggning med OAuth</h3>
       <div class="muted" style={{ fontSize: '.88em', marginBottom: '6px' }}>För att logga in med Google- eller Microsoft-knappen behövs ett eget klient-ID (gratis) – se instruktionerna i README-filen. Gmail fungerar även med applösenord utan detta.</div>
       <div class="fieldrow">
@@ -326,7 +340,7 @@ function AboutPage() {
 export function SettingsDialog({ page: initial }) {
   const [page, setPage] = useState(initial || (app.mobile ? null : 'tema'));
   const s = getSettings();
-  const onSet = (p) => { setSettings(p); bump(); };
+  const onSet = (p) => setSetting(p);
   const P = { tema: ThemePage, layout: LayoutPage, typsnitt: FontPage, mappar: FolderPage, lista: ListPage, lasa: ReadPage, skriva: WritePage, konton: AccountsPage, avancerat: AdvancedPage, om: AboutPage }[page];
   return (
     <div class="overlay"><div class="dialog">

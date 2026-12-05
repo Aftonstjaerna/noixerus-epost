@@ -1,4 +1,4 @@
-# Noixerus E-post 0.2
+# Noixerus E-post 0.3
 
 Ett e-postprogram för **Windows 11**, **macOS (Apple Silicon)** och **Android**. Det gör bara e-post: inga kalendrar och inga chattar.
 
@@ -9,7 +9,8 @@ Ett e-postprogram för **Windows 11**, **macOS (Apple Silicon)** och **Android**
 - Klassiska teman: Apple Mail (Sonoma, Yosemite, Tiger, Jaguar), Outlook (97, Express 5/6, 2003, 2007, 2010, 2016, nya Outlook), Hotmail (1998, 2003, Live 2008), Eudora (3, 5, 7), Pegasus Mail (2.5, 3.1, 4.4, 4.8), Thunderbird (2, 3, 78, 115), Claws Mail (3, 4), Netscape Messenger 4.7 och klassiska Windows-teman. Dessutom finns ett 25-tal moderna färgteman.
 - Med **Överraska mig** får programmet ett slumpat tema vid varje start. Du kan välja att slumpa bland alla teman, bara dina favoriter, bara klassiska eller bara moderna.
 - Sex layouter: tre kolumner, klassisk, bred, bara lista, fönster i fönster (som Eudora/Pegasus) och webbmejl (som Hotmail). Du kan ändra typsnitt och storlek separat för menyer, lista, läsning och skrivning. Panelbredder, kolumner, täthet, zoom, verktygsfält, menyrad och statusrad går också att ställa in.
-- Snabb sökning i lokalt sparade brev. Du kan också söka på servern, och i Gmail används Gmails egen sökning.
+- Blixtsnabb sökning i alla brev: programmet laddar ner rubriker och text för varje brev i alla mappar i bakgrunden och bygger ett sökindex (i en egen tråd, så att gränssnittet aldrig hackar). Träffarna visas medan du skriver, sökorden markeras och ett utdrag runt träffen visas. Tills allt är nedladdat söker programmet automatiskt även på servern.
+- Mjuka animationer och rundade hörn i alla teman – även de klassiska behåller sin stil men får modern finish (kan stängas av under Teman). Dra nedåt i listan på mobilen för att hämta post.
 - Kontosynk mellan enheter utan molntjänst, via QR-kod eller en skriven kod.
 
 ## Installera
@@ -102,5 +103,6 @@ Det enklaste sättet att få alla tre plattformarna är att lägga projektet i e
 - Windows- och Mac-versionerna är inte kodsignerade.
 
 ## Versioner
+- **0.3** (2026-12-05): nytt sökindex för alla brev (även de som bara fanns på servern), sökning medan du skriver med markerade träffar, automatisk serversökning, animationer och modern finish även på klassiska teman, dra-för-att-uppdatera, snabbare listor.
 - **0.2** (2026-12-03): mobiltema i Samsungs stil och 11 andra mobilteman, svep mellan brev och i listan, flerval med långt tryck, fullskärm på Android.
 - **0.1** (2026-12-03): första versionen.

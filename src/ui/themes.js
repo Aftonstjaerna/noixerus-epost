@@ -219,7 +219,53 @@ export const MOBILE_THEMES = [
 ];
 THEMES.unshift(...MOBILE_THEMES);
 
-export const THEME_GROUPS = ['Mobil', 'Noixerus', 'Apple Mail', 'Outlook', 'Hotmail', 'Eudora', 'Pegasus Mail', 'Thunderbird', 'Claws Mail', 'Klassiker', 'Moderna'];
+// ---------------- Toppmoderna och neon ----------------
+const F = (n, fb = 'system-ui, sans-serif') => `"${n}", ${fb}`;
+const tm = (group, id, name, mobile, dark, font, v, extra = {}) => {
+  const b = dark ? BASE_DARK : BASE_LIGHT;
+  const fg = v.fg || b.fg;
+  const list = v.list || v.card || b.list;
+  return { id, name, group, chrome: 'modern', layout: 'three', listStyle: 'cards', toolbar: 'icons', dark, mobile, ...extra,
+    vars: { ...b, listFg: fg, readFg: fg, sideFg: fg, tbFg: fg, btnFg: fg, inputFg: fg, menuFg: fg, titleFg: fg,
+      side: v.bg, title: v.bg, tb: v.bg, list, listAlt: list, card: list, read: list, hdr: list, selIn: dark ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.05)',
+      sideSel: `color-mix(in srgb, ${v.accent} 18%, transparent)`, sideSelFg: fg, sel: v.accent, colhead: v.bg, radius: '12px', mradius: '28px', size: '14px',
+      font, fontList: font, fontMsg: v.fontMsg || font, unread: fg, fab: v.accent, fabFg: v.accentFg || '#fff', pill: dark ? 'rgba(255,255,255,.07)' : 'rgba(0,0,0,.05)',
+      input: dark ? 'rgba(255,255,255,.06)' : '#ffffff', btn: dark ? 'rgba(255,255,255,.06)' : '#ffffff', btnBorder: dark ? 'rgba(255,255,255,.12)' : 'rgba(0,0,0,.12)',
+      menu: dark ? '#1c1c22' : '#ffffff', border: dark ? 'rgba(255,255,255,.09)' : 'rgba(0,0,0,.08)', muted: dark ? '#9aa0ad' : '#6b7280', ...v } };
+};
+const TM = 'Toppmoderna', NE = 'Neon';
+export const MODERN_THEMES = [
+  tm(TM, 'aurora', 'Aurora', 'oneui', false, F('Inter'), { bg: '#f3f5fb', card: '#ffffff', fg: '#151826', accent: '#6d5dfc', link: '#5b4bff', star: '#f5a524' }),
+  tm(TM, 'frost', 'Frost', 'glass', false, F('Manrope'), { bg: 'linear-gradient(160deg,#dff3ff 0%,#eef1ff 50%,#f6e9ff 100%)', side: 'rgba(255,255,255,.7)', title: 'transparent', tb: 'rgba(255,255,255,.5)', card: 'rgba(255,255,255,.78)', list: 'rgba(255,255,255,.78)', read: '#ffffff', hdr: '#ffffff', fg: '#13202e', accent: '#0ea5e9', colhead: 'transparent' }),
+  tm(TM, 'sand-salvia', 'Sand & salvia', 'oneui', false, F('Figtree'), { bg: '#f1ece2', card: '#fbf9f4', fg: '#2d2a25', accent: '#5f7d63', star: '#c98b2e', fontMsg: F('Source Serif 4', 'Georgia, serif') }),
+  tm(TM, 'espresso', 'Espresso', 'oneui', true, F('DM Sans'), { bg: '#17120f', card: '#221a16', fg: '#efe5dc', accent: '#d4a373', accentFg: '#1b120c', star: '#e9c46a' }),
+  tm(TM, 'skiffer', 'Skiffer', 'oneui', true, F('Inter'), { bg: '#14171b', card: '#1c2026', fg: '#e8ecf1', accent: '#7dd3fc', accentFg: '#062130' }),
+  tm(TM, 'champagne', 'Champagne', 'oneui', false, F('Manrope'), { bg: '#f6f0e6', card: '#fffdf8', fg: '#2f2a22', accent: '#b08d57', fontMsg: F('Lora', 'Georgia, serif') }),
+  tm(TM, 'midnattsbla', 'Midnattsblå', 'oneui', true, F('Plus Jakarta Sans'), { bg: '#0a1020', card: '#111a2e', fg: '#e5ecff', accent: '#60a5fa', accentFg: '#071226' }),
+  tm(TM, 'linne', 'Linne', 'material', false, F('Figtree'), { bg: '#f5f3ee', card: '#ffffff', list: '#f5f3ee', fg: '#22252b', accent: '#3d5a80', fontMsg: F('Source Serif 4', 'Georgia, serif') }),
+  tm(TM, 'persika', 'Persika', 'oneui', false, F('Nunito'), { bg: '#fff1ea', card: '#ffffff', fg: '#3a2620', accent: '#f0805e' }),
+  tm(TM, 'kobolt', 'Kobolt', 'material', false, F('Sora'), { bg: '#f1f4ff', card: '#ffffff', list: '#f1f4ff', fg: '#0f1530', accent: '#2346ff', pill: '#e3e8ff', fab: '#d9e0ff', fabFg: '#0c1a8a' }),
+  tm(TM, 'rose', 'Rosé', 'oneui', false, F('Outfit'), { bg: '#fbeff1', card: '#ffffff', fg: '#35202a', accent: '#d0577b' }),
+  tm(TM, 'skogsdimma', 'Skog i dimma', 'oneui', true, F('Manrope'), { bg: '#101613', card: '#17201b', fg: '#e3efe8', accent: '#7fd1a8', accentFg: '#0b1f15' }),
+  tm(TM, 'vinterljus', 'Vinterljus', 'ios', false, F('Lexend'), { bg: '#f7f9fc', card: '#ffffff', list: '#ffffff', fg: '#111827', accent: '#4f46e5' }),
+  tm(TM, 'grafit-pro', 'Grafit Pro', 'oneui', true, F('Space Grotesk'), { bg: '#0e0e10', card: '#17171a', fg: '#f2f2f2', accent: '#f2f2f2', accentFg: '#0e0e10', star: '#f5d061' }),
+  tm(TM, 'lattlast', 'Extra lättläst', 'oneui', false, F('Atkinson Hyperlegible'), { bg: '#f2f4f7', card: '#ffffff', fg: '#0b0f17', accent: '#0b5cd5', size: '16px', muted: '#4b5563' }),
+  tm(TM, 'havsglas', 'Havsglas', 'glass', true, F('Outfit'), { bg: 'linear-gradient(165deg,#0f2027 0%,#203a43 50%,#2c5364 100%)', side: 'rgba(10,25,32,.92)', title: 'transparent', tb: 'rgba(0,0,0,.2)', card: 'rgba(255,255,255,.07)', list: 'rgba(255,255,255,.07)', read: '#11242c', hdr: '#11242c', fg: '#e6f4f8', accent: '#5eead4', accentFg: '#042f2a' }),
+  // Neon – mörka grunder med lysande accenter
+  tm(NE, 'neon-cyber', 'Neon Cyberpunk', 'oneui', true, F('Space Grotesk'), { bg: '#09090f', card: '#12121b', fg: '#f1eefe', accent: '#ff2bd6', link: '#00f0ff', star: '#00f0ff', border: 'rgba(255,43,214,.16)' }, { neon: true }),
+  tm(NE, 'neon-synthwave', 'Neon Synthwave', 'glass', true, F('Outfit'), { bg: 'linear-gradient(180deg,#160829 0%,#2b0f45 55%,#4a1557 100%)', side: 'rgba(22,8,41,.94)', title: 'transparent', tb: 'rgba(0,0,0,.22)', card: 'rgba(255,255,255,.06)', list: 'rgba(255,255,255,.06)', read: '#1b0b30', hdr: '#1b0b30', fg: '#fbe9ff', accent: '#ff7edb', link: '#36f9f6', star: '#fede5d', border: 'rgba(255,126,219,.18)' }, { neon: true }),
+  tm(NE, 'neon-tokyo', 'Neon Tokyo', 'oneui', true, F('Plus Jakarta Sans'), { bg: '#0c0a1c', card: '#14112c', fg: '#ece9ff', accent: '#7c5cff', link: '#00e0ff', star: '#00e0ff', border: 'rgba(124,92,255,.2)' }, { neon: true }),
+  tm(NE, 'neon-miami', 'Neon Miami', 'oneui', true, F('Outfit'), { bg: '#0a1316', card: '#0f1f27', fg: '#e8fbff', accent: '#ff6ec7', link: '#3ef0d0', star: '#3ef0d0', border: 'rgba(62,240,208,.16)' }, { neon: true }),
+  tm(NE, 'neon-lime', 'Neon Lime', 'oneui', true, F('Sora'), { bg: '#0b0e09', card: '#131a0f', fg: '#efffe0', accent: '#b6ff3b', accentFg: '#0b0e09', star: '#b6ff3b', border: 'rgba(182,255,59,.15)' }, { neon: true }),
+  tm(NE, 'neon-is', 'Neon Is', 'oneui', true, F('Manrope'), { bg: '#061117', card: '#0b1c23', fg: '#e3fbff', accent: '#3ef3ff', accentFg: '#00161a', star: '#3ef3ff', border: 'rgba(62,243,255,.15)' }, { neon: true }),
+  tm(NE, 'neon-koral', 'Neon Koral', 'oneui', true, F('DM Sans'), { bg: '#130c0f', card: '#1d1418', fg: '#ffeef0', accent: '#ff6b6b', link: '#ffd166', star: '#ffd166', border: 'rgba(255,107,107,.16)' }, { neon: true }),
+  tm(NE, 'neon-ultraviolett', 'Neon Ultraviolett', 'oneui', true, F('Space Grotesk'), { bg: '#0c0517', card: '#170c28', fg: '#f3e8ff', accent: '#b14bff', link: '#ff4bd8', star: '#ff4bd8', border: 'rgba(177,75,255,.2)' }, { neon: true }),
+  tm(NE, 'neon-solnedgang', 'Neon Solnedgång', 'glass', true, F('Outfit'), { bg: 'linear-gradient(165deg,#2a0845 0%,#6441a5 60%,#ff8a5b 140%)', side: 'rgba(30,8,50,.94)', title: 'transparent', tb: 'rgba(0,0,0,.2)', card: 'rgba(255,255,255,.07)', list: 'rgba(255,255,255,.07)', read: '#2a0d45', hdr: '#2a0d45', fg: '#fff1e8', accent: '#ffb347', accentFg: '#2a0845', star: '#ffb347' }, { neon: true }),
+  tm(NE, 'neon-ljus', 'Neon Ljus', 'oneui', false, F('Space Grotesk'), { bg: '#f5f4ff', card: '#ffffff', fg: '#14112a', accent: '#e11fbf', link: '#0098b8', star: '#e11fbf', border: 'rgba(225,31,191,.14)' }, { neon: true }),
+];
+THEMES.unshift(...MODERN_THEMES);
+
+export const THEME_GROUPS = ['Toppmoderna', 'Neon', 'Mobil', 'Noixerus', 'Apple Mail', 'Outlook', 'Hotmail', 'Eudora', 'Pegasus Mail', 'Thunderbird', 'Claws Mail', 'Klassiker', 'Moderna'];
 
 export function themeById(id) { return THEMES.find((t) => t.id === id) || THEMES[0]; }
 

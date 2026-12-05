@@ -100,3 +100,56 @@ mark.hl { background: color-mix(in srgb, var(--accent) 28%, transparent); color:
 .listpane { position: relative; }
 input[type=search]::-webkit-search-cancel-button { display: none; }
 .mhead .msub { color: color-mix(in srgb, var(--title-fg) 62%, transparent); }
+
+/* ---------- Typsnittsväljare och luftigare inställningar ---------- */
+.fontbtn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(--border); background: var(--input); color: var(--input-fg); border-radius: 10px; font-size: 1.02em; text-align: left; }
+.fontbtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fontrow { padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.fontrow .fl { margin-bottom: 8px; font-weight: 600; }
+.fontrow .fc { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.fontrow .fc .fontbtn { flex: 1 1 240px; }
+.sizeslider { display: flex; align-items: center; gap: 10px; flex: 1 1 200px; min-width: 180px; }
+.sizeslider input[type=range] { flex: 1; accent-color: var(--accent); height: 28px; }
+.sizeslider .sv { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 900; display: grid; place-items: center; padding: 16px; }
+.motion-full .sheet-bg { animation: nx-fade .18s; }
+.sheet { background: var(--bg); color: var(--fg); width: min(520px, 100%); height: min(640px, 100%); border-radius: 18px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 70px rgba(0,0,0,.35); }
+.motion-full .sheet { animation: nx-pop .24s cubic-bezier(.2,.9,.25,1.1); }
+.mobile .sheet-bg { align-items: end; padding: 0; }
+.mobile .sheet { width: 100%; height: 86vh; border-radius: 22px 22px 0 0; }
+.motion-full.mobile .sheet { animation: nx-in-up .28s cubic-bezier(.2,.8,.2,1); }
+.sheet-head { display: flex; align-items: center; padding: 14px 16px 6px 20px; font-size: 1.15em; }
+.sheet-head b { flex: 1; }
+.sheet-search { margin: 6px 16px 8px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--input); color: var(--input-fg); outline: none; font-size: 1em; }
+.sheet-list { flex: 1; overflow: auto; padding: 0 8px 20px; }
+.sheet-group { padding: 14px 12px 6px; font-size: .8em; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.fontopt { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; cursor: default; }
+.fontopt:hover { background: var(--hover); }
+.fontopt.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.fontopt .fn { font-size: 1.12em; }
+.fontopt .fx { color: var(--muted); font-size: .92em; }
+/* mobil: etikett ovanför breda kontroller */
+.mobile .srow { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
+.mobile .srow > .lab { flex: 1 1 60%; }
+.mobile .srow > select, .mobile .srow > input[type=text], .mobile .srow > .sizeslider, .mobile .srow > span.row, .mobile .srow > input[type=number] { flex: 1 1 100%; width: 100%; }
+.mobile .srow select, .mobile .srow input[type=text], .mobile .srow input[type=number] { min-height: 44px; border-radius: 10px; font-size: 1em; }
+.mobile .settings .spage { padding: 14px 18px 60px; }
+.mobile .settings nav div { padding: 14px 12px; font-size: 1.05em; }
+.mobile .settings h3 { font-size: 1.1em; margin-top: 22px; }
+
+/* ---------- Neon: lysande accenter, men återhållsamt ---------- */
+.neon { --glow: color-mix(in srgb, var(--accent) 55%, transparent); --glow-soft: color-mix(in srgb, var(--accent) 22%, transparent); }
+.neon .fab, .neon .btn.primary, .neon .composer .cbar .primary { box-shadow: 0 0 0 1px var(--glow-soft), 0 6px 26px var(--glow); }
+.neon .unreaddot, .neon .mrow.mob .mdot.on { box-shadow: 0 0 10px var(--accent); }
+.neon .mrow.unread .from { text-shadow: 0 0 14px var(--glow-soft); }
+.neon .mhead .mbig, .neon .list-head .ttl, .neon .msg-head .subj { text-shadow: 0 0 22px var(--glow); }
+.neon .fitem.sel { box-shadow: inset 0 0 0 1px var(--glow-soft), 0 0 16px var(--glow-soft); }
+.neon .vlist:focus .mrow.sel, .neon .mrow.sel { box-shadow: inset 3px 0 0 var(--accent); }
+.neon .vlist:focus .mrow.sel { background: color-mix(in srgb, var(--accent) 22%, var(--list)); color: var(--fg); }
+.neon .mstar.on, .neon .flagbtn.on { filter: drop-shadow(0 0 6px var(--star)); }
+.neon.mstyle-oneui .vlist, .neon.mstyle-glass .vlist { box-shadow: 0 0 0 1px var(--glow-soft), 0 -10px 40px var(--glow-soft); }
+.neon .toolbar .search input:focus, .neon .mpill:focus-within { box-shadow: 0 0 0 2px var(--glow-soft), 0 0 18px var(--glow-soft); }
+.neon a { text-shadow: 0 0 10px color-mix(in srgb, var(--link) 40%, transparent); }
+.neon .switch input:checked + span { box-shadow: 0 0 12px var(--glow); }
+.neon mark.hl { background: color-mix(in srgb, var(--accent) 35%, transparent); box-shadow: 0 0 8px var(--glow-soft); }
+.neon ::selection { background: var(--accent); color: var(--accent-fg); }

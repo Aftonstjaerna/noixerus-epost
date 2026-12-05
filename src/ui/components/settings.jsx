@@ -9,6 +9,7 @@ import { store } from '../../core/store.js';
 import { indexState } from '../../core/searchclient.js';
 import { platform } from '../../core/platform.js';
 import { Switch } from './common.jsx';
+import { BUNDLED, SYSTEM_FONTS, CAT_NAMES, fontStack, fontLabel } from '../fonts.js';
 import { colorFor } from '../util.js';
 import { VERSION } from '../version.js';
 
@@ -115,38 +116,96 @@ function LayoutPage({ s, onSet }) {
   );
 }
 
-const COMMON_FONTS = ['Arial', 'Calibri', 'Cambria', 'Candara', 'Consolas', 'Courier New', 'Georgia', 'Helvetica', 'Helvetica Neue', 'Lucida Grande', 'MS Sans Serif', 'Microsoft Sans Serif', 'Palatino', 'Roboto', 'San Francisco', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana', 'Comic Sans MS', 'Inter', 'Noto Sans', 'Open Sans', 'Ubuntu', 'Cantarell', 'DejaVu Sans', 'Menlo', 'Monaco', 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono'];
+// ---------- Typsnittsväljare (fungerar likadant på dator och mobil) ----------
+function FontPicker({ value, onChange, mono }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const [installed, setInstalled] = useState(null);
+  const plat = platform.isMobile ? 'android' : navigator.platform.includes('Mac') ? 'mac' : 'windows';
+  const groups = [];
+  const bundled = BUNDLED.filter((f) => !mono || f.cat === 'mono');
+  for (const cat of Object.keys(CAT_NAMES)) {
+    const list = bundled.filter((f) => f.cat === cat).map((f) => ({ label: f.name, value: fontStack(f) }));
+    if (list.length) groups.push([CAT_NAMES[cat] + ' (följer med appen)', list]);
+  }
+  groups.push(['Systemets typsnitt', SYSTEM_FONTS[plat].map((n) => ({ label: n.replace(/^-apple-system$/, 'San Francisco (system)'), value: /^[a-z-]+$/.test(n) ? n : `"${n}", sans-serif` }))]);
+  if (installed) groups.push(['Installerade på datorn', installed.map((n) => ({ label: n, value: `"${n}", sans-serif` }))]);
+  const ql = q.trim().toLowerCase();
+  const loadInstalled = async () => {
+    try { const l = await window.queryLocalFonts(); setInstalled([...new Set(l.map((f) => f.family))].sort((a, b) => a.localeCompare(b))); }
+    catch (e) { toast('Kunde inte läsa installerade typsnitt.'); }
+  };
+  const pick = (v) => { onChange(v); setOpen(false); setQ(''); };
+  return (
+    <>
+      <button class="fontbtn" onClick={() => setOpen(true)} style={{ fontFamily: value || undefined }}>
+        <span>{fontLabel(value)}</span><Icon name="chevronDown" size={16} />
+      </button>
+      {open ? (
+        <div class="sheet-bg" onClick={(e) => { if (e.target.classList.contains('sheet-bg')) setOpen(false); }}>
+          <div class="sheet">
+            <div class="sheet-head">
+              <b>Välj typsnitt</b>
+              <button class="iconbtn" onClick={() => setOpen(false)}><Icon name="close" size={18} /></button>
+            </div>
+            <input type="search" class="sheet-search" placeholder="Sök typsnitt" value={q} onInput={(e) => setQ(e.target.value)} />
+            <div class="sheet-list">
+              <div class={'fontopt' + (!value ? ' on' : '')} onClick={() => pick('')}><span class="fn">Temats typsnitt</span><span class="fx">Standard för det valda temat</span></div>
+              {groups.map(([title, list]) => {
+                const l = list.filter((f) => !ql || f.label.toLowerCase().includes(ql));
+                if (!l.length) return null;
+                return (
+                  <>
+                    <div class="sheet-group">{title}</div>
+                    {l.map((f) => (
+                      <div class={'fontopt' + (value === f.value ? ' on' : '')} onClick={() => pick(f.value)} style={{ fontFamily: f.value }}>
+                        <span class="fn">{f.label}</span><span class="fx">Räksmörgås på fredag – 0123</span>
+                      </div>
+                    ))}
+                  </>
+                );
+              })}
+              {!installed && window.queryLocalFonts ? <div style={{ padding: '12px' }}><button class="btn" onClick={loadInstalled}>Visa typsnitt installerade på datorn</button></div> : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function SizeSlider({ value, onChange, min = 10, max = 28 }) {
+  return (
+    <div class="sizeslider">
+      <input type="range" min={min - 1} max={max} value={value || min - 1} onInput={(e) => { const v = Number(e.target.value); onChange(v < min ? 0 : v); }} />
+      <span class="sv">{value ? value + ' px' : 'Tema'}</span>
+    </div>
+  );
+}
 
 function FontPage({ s, onSet }) {
-  const [fonts, setFonts] = useState(COMMON_FONTS);
-  const loadLocal = async () => {
-    try {
-      const l = await window.queryLocalFonts();
-      setFonts([...new Set(l.map((f) => f.family))].sort((a, b) => a.localeCompare(b)));
-      toast('Hittade ' + new Set(l.map((f) => f.family)).size + ' typsnitt');
-    } catch (e) { toast('Kunde inte läsa installerade typsnitt – skriv namnet själv.'); }
-  };
-  const F = ({ k, sk, label }) => (
-    <Row label={label}>
-      <span class="row">
-        <input type="text" list="fontlist" placeholder="Temats typsnitt" value={s[k]} onChange={(e) => onSet({ [k]: e.target.value })} style={{ width: '200px', fontFamily: s[k] || undefined }} />
-        {sk ? <input type="number" min="0" max="40" value={s[sk]} onChange={(e) => onSet({ [sk]: Number(e.target.value) })} title="Storlek i px (0 = temats)" style={{ width: '64px' }} /> : null}
-        {sk ? <span class="muted">px</span> : null}
-      </span>
-    </Row>
+  const F = ({ k, sk, label, mono }) => (
+    <div class="fontrow">
+      <div class="fl">{label}</div>
+      <div class="fc">
+        <FontPicker value={s[k]} mono={mono} onChange={(v) => onSet({ [k]: v })} />
+        {sk ? <SizeSlider value={s[sk]} onChange={(v) => onSet({ [sk]: v })} /> : null}
+      </div>
+    </div>
   );
   return (
     <>
-      <datalist id="fontlist">{fonts.map((f) => <option value={f} />)}</datalist>
-      <div class="row" style={{ marginBottom: '8px' }}>
-        <span class="muted" style={{ flex: 1 }}>Tomt fält = temats typsnitt. Storlek 0 = temats storlek.</span>
-        {window.queryLocalFonts ? <button class="btn small" onClick={loadLocal}>Hämta mina installerade typsnitt</button> : null}
-      </div>
+      <h3>Textstorlek</h3>
+      <Row label="Storlek på all text" help="Gäller alla teman. Standard är lite större än temats ursprungliga storlek.">
+        <div class="sizeslider"><input type="range" min="85" max="150" step="5" value={s.textScale || (platform.isMobile ? 115 : 108)} onInput={(e) => onSet({ textScale: Number(e.target.value) })} /><span class="sv">{s.textScale || (platform.isMobile ? 115 : 108)} %</span></div>
+      </Row>
+      <h3>Typsnitt</h3>
+      <div class="muted" style={{ fontSize: '.9em', marginBottom: '6px' }}>Tryck på ett typsnitt för att välja. Dra reglaget längst åt vänster för temats storlek.</div>
       <F k="fontUi" sk="sizeUi" label="Menyer, mappar och knappar" />
       <F k="fontList" sk="sizeList" label="Meddelandelistan" />
       <F k="fontMsg" sk="sizeMsg" label="Läsa brev" />
       <F k="fontCompose" sk="sizeCompose" label="Skriva brev" />
-      <F k="fontMono" label="Ren text och källkod (fast bredd)" />
+      <F k="fontMono" label="Ren text och källkod (fast bredd)" mono />
       <div class="card" style={{ marginTop: '16px' }}>
         <div style={{ fontFamily: s.fontUi || undefined, fontSize: s.sizeUi ? s.sizeUi + 'px' : undefined }}>Exempel menyer: Inkorg · Skickat · Papperskorg</div>
         <div style={{ fontFamily: s.fontList || undefined, fontSize: s.sizeList ? s.sizeList + 'px' : undefined, marginTop: '6px' }}><b>Kalle Anka</b> — Möte om budgeten på fredag</div>

@@ -47,6 +47,7 @@ export const DEFAULTS = {
   sortDir: 'desc',
   zoom: 100,
 
+  textScale: 0,               // 0 = automatiskt (dator 108 %, mobil 115 %)
   fontUi: '', fontList: '', fontMsg: '', fontCompose: '', fontMono: '',
   sizeUi: 0, sizeList: 0, sizeMsg: 0, sizeCompose: 0,   // 0 = temats storlek
 
@@ -148,4 +149,12 @@ export function effective(s = settings, mobile = false) {
   e.showStatusbar = s.statusbar === 'on' || (s.statusbar === 'auto' && !!t.statusbar);
   if (mobile) { e.layout = 'mobile'; e.showMenubar = false; if (e.listStyle === 'table') e.listStyle = 'twoline'; }
   return e;
+}
+
+// Effektiv grundstorlek i px för temat med vald textskala
+export function baseTextPx(s = settings, mobile = false) {
+  const t = themeById(s.theme);
+  const base = parseFloat((t.vars && t.vars.size) || '13') || 13;
+  const scale = (s.textScale || (mobile ? 115 : 108)) / 100;
+  return Math.round(base * scale * 10) / 10;
 }

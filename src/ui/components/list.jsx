@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from '../icons.jsx';
 import { app, bump, selectRow, openMenu, actions, viewTitle, refreshList, moveFocus, selectedMessages, openInPane, errToast } from '../state.js';
-import { getSettings, setSettings, COLUMNS } from '../settings.js';
+import { getSettings, setSettings, COLUMNS, baseTextPx } from '../settings.js';
 import { getAccount, getAccounts, isGmail } from '../../core/accounts.js';
 import { mail, ROLE_NAMES } from '../../core/mail.js';
 import { platform } from '../../core/platform.js';
@@ -11,9 +11,9 @@ import { replyDraft, openComposer, draftFromExisting } from '../compose.js';
 
 export function rowHeight(style, s) {
   const base = { compact: 0.82, normal: 1, roomy: 1.22 }[s.density] || 1;
-  const fs = s.sizeList || 13;
+  const fs = s.sizeList || baseTextPx(s, app.mobile);
   if (style === 'table') return Math.round((fs * 1.55 + 6) * base);
-  if (style === 'mobile') { const f = s.sizeList || 15; return Math.round((f * 1.38 * (2 + Math.max(1, s.snippetLines || 1)) + 30) * base); }
+  if (style === 'mobile') { const f = s.sizeList || baseTextPx(s, true); return Math.round((f * 1.38 * (2 + Math.max(1, s.snippetLines || 1)) + 30) * base); }
   if (style === 'twoline') return Math.round((fs * 3.1 + 14) * base);
   const lines = s.snippetLines || 0;
   return Math.round((fs * (2.75 + lines * 1.33) + 20) * base);

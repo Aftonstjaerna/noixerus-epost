@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useMemo } from 'preact/hooks';
 import { Icon } from './icons.jsx';
 import { app, bump, useApp, setView, refreshList, actions, openDialog, closeDialog, selectedMessages, openMenu, closeMenu, toast, errToast, rowByKey, viewTitle, selectAll, setSetting, promptDlg } from './state.js';
-import { getSettings, setSettings, effective } from './settings.js';
+import { getSettings, setSettings, effective, baseTextPx } from './settings.js';
 import { THEMES, THEME_GROUPS, themeById, themeCss } from './themes.js';
 import { mail } from '../core/mail.js';
 import { getAccounts, getAccount } from '../core/accounts.js';
@@ -33,6 +33,7 @@ export function applyTheme(s, e) {
   if (s.sizeCompose) css += `--size-compose:${s.sizeCompose}px;`;
   if (s.fontMono) css += `--font-mono-u:${s.fontMono};`;
   css += `--zoom:${(s.zoom || 100) / 100};`;
+  css += `--size:${baseTextPx(s, app.mobile)}px;`;
   let el = document.getElementById('noix-theme');
   if (!el) { el = document.createElement('style'); el.id = 'noix-theme'; document.head.appendChild(el); }
   el.textContent = `:root{${css}}`;
@@ -577,7 +578,7 @@ export function App() {
   const t = viewTitle();
   const title = `Noixerus E-post ${VERSION} – ${typeof t === 'string' ? t : t.title + ' (' + t.sub + ')'}`;
   app.applyThemeNow = () => { const s2 = getSettings(); applyTheme(s2, effective(s2, app.mobile)); };
-  const cls = ['app', 'app-frame', 'chrome-' + e.themeObj.chrome, 'layout-' + e.layout, 'tb-' + e.toolbar, 'density-' + s.density, e.themeObj.dark ? 'is-dark' : 'is-light', mobile ? 'mobile mstyle-' + (e.themeObj.mobile || 'oneui') : 'desktop', 'motion-' + (s.motion === 'off' ? 'off' : 'full'), s.modernize !== false ? 'modern-touch' : ''].join(' ');
+  const cls = ['app', 'app-frame', 'chrome-' + e.themeObj.chrome, 'layout-' + e.layout, 'tb-' + e.toolbar, 'density-' + s.density, e.themeObj.dark ? 'is-dark' : 'is-light', mobile ? 'mobile mstyle-' + (e.themeObj.mobile || 'oneui') : 'desktop', 'motion-' + (s.motion === 'off' ? 'off' : 'full'), s.modernize !== false ? 'modern-touch' : '', e.themeObj.neon ? 'neon' : ''].join(' ');
   let body;
   switch (e.layout) {
     case 'mobile': body = <MobileLayout e={e} />; break;

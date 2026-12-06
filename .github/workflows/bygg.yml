@@ -91,6 +91,7 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
       - name: Skapa om releasen "senaste"
         env:
           GH_TOKEN: ${{ github.token }}

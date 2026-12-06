@@ -292,7 +292,9 @@ class MailService extends Emitter {
           if (cached.length) {
             // vid vanlig koll räcker de 1500 senaste; vid fullständig synk (opts.full) kontrolleras allt
             const sortedUids = cached.map((m) => m.uid).sort((a, b) => b - a);
-            const minUid = opts.full ? sortedUids[sortedUids.length - 1] : sortedUids[Math.min(sortedUids.length, 1500) - 1];
+            // Gmail är snällt: bara de 300 senaste kontrolleras, och ingen full genomgång
+            const gm = isGmail(acc);
+            const minUid = opts.full && !gm ? sortedUids[sortedUids.length - 1] : sortedUids[Math.min(sortedUids.length, gm ? 300 : 1500) - 1];
             const fl = info.exists ? await c.fetch(`${minUid}:${maxUid}`, 'UID FLAGS' + (isGmail(acc) ? ' X-GM-LABELS' : '')) : [];
             const seen = new Set();
             for (const f of fl) {
@@ -339,9 +341,12 @@ class MailService extends Emitter {
   async fetchBodies(acc, path) {
     const all = (await store.getBox(acc.id, path)).sort((a, b) => b.date - a.date);
     const maxSize = (globalThis.__noixSettings && globalThis.__noixSettings.maxBodyKB || 600) * 1024;
-    const todo = all.filter((m) => !m.bodyState && m.size < maxSize).slice(0, acc.bodyCount || 150);
-    for (let i = 0; i < todo.length; i += 15) {
-      const batch = todo.slice(i, i + 15);
+    const gm = isGmail(acc);
+    const todo = all.filter((m) => !m.bodyState && m.size < maxSize).slice(0, gm ? 30 : (acc.bodyCount || 150));
+    const step = gm ? 5 : 15;
+    for (let i = 0; i < todo.length; i += step) {
+      if (gm && i > 0) await new Promise((r) => setTimeout(r, 3000));
+      const batch = todo.slice(i, i + step);
       const got = await this.lock(acc.id, () => this.withImap(acc, async (c) => {
         await c.select(path);
         return c.fetch(batch.map((m) => m.uid).join(','), 'UID BODY.PEEK[]');
@@ -868,8 +873,12 @@ class MailService extends Emitter {
   }
 
   // ---------- Bakgrundskoll ----------
-  async fullSync(acc, { notify = false } = {}) {
+  async fullSync(acc, { notify = false, manual = false } = {}) {
     if (!acc.enabled) return;
+    if (isGmail(acc) && !manual) {
+      const st = this.status.get(acc.id);
+      if (st && st.lastSync && Date.now() - st.lastSync < 15 * 60e3) return;
+    }
     try {
       if (acc.type === 'pop3') {
         await this.loadFolders(acc);
@@ -895,6 +904,9 @@ class MailService extends Emitter {
       }
     } catch (e) {
       this.log(`[${acc.email}] FEL ${e.message}`);
+      // Fel ska synas: markeringen i mappfältet och ett meddelande vid Hämta post
+      this.setStatus(acc.id, { state: 'error', error: e.message, folder: null });
+      this.emit('error', `${acc.email}: ${e.message}`);
     }
   }
 
@@ -913,8 +925,8 @@ class MailService extends Emitter {
     }
   }
 
-  async syncAll(notify = false) {
-    await Promise.all(getAccounts().filter((a) => a.enabled).map((a) => this.fullSync(a, { notify })));
+  async syncAll(notify = false, manual = false) {
+    await Promise.all(getAccounts().filter((a) => a.enabled).map((a) => this.fullSync(a, { notify, manual })));
   }
 
   // Testa inställningar innan kontot sparas

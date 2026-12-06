@@ -383,7 +383,7 @@ export const actions = {
   },
   async checkMail() {
     toast('Hämtar post…', { ms: 1500 });
-    await mail.syncAll(true);
+    await mail.syncAll(true, true);
     const v = app.view;
     if (v.kind === 'folder') { const a = getAccount(v.accountId); if (a) await mail.syncBox(a, v.path).catch(() => {}); }
     refreshList();

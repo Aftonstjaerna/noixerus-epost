@@ -53,6 +53,8 @@ function createWindow(query, opts = {}) {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: true,
+      // Låt bakgrundsfönster fortsätta köra synken i stället för att Chromium stryper timers
+      backgroundThrottling: false,
     },
   });
   winDetails(win);

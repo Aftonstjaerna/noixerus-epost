@@ -35,6 +35,11 @@ export function electronPlatform() {
     print: (html) => N.print(html),
     notify(title, body) { try { new Notification(title, { body, silent: true }); } catch (e) {} },
     onOpenUrl(fn) { N.onMailto(fn); N.info().then((i) => i.mailto && fn(i.mailto)); },
+    // Hämta post när fönstret visas eller får fokus igen (samma som på Android)
+    onFocusSync(fn) {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) fn(); });
+      window.addEventListener('focus', () => fn());
+    },
     window: {
       minimize: () => N.win('min'),
       maximize: () => N.win('max'),

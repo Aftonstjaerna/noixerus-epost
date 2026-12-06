@@ -17,21 +17,20 @@ android {
         }
     }
     signingConfigs {
-        // Egen nyckel som följer med projektet, så att nya versioner kan
-        // installeras ovanpå den gamla utan att konton och inställningar försvinner.
+        // Signeringsnyckeln ligger inte i repot. CI lägger in den från GitHub-hemligheter.
+        // Saknas hemligheterna (lokal körning) byggs en osignerad APK.
         release {
-            storeFile file('noixerus.keystore')
-            storePassword 'noixerus'
-            keyAlias 'noixerus'
-            keyPassword 'noixerus'
+            if (System.getenv("ANDROID_KEYSTORE_PATH")) {
+                storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+            }
         }
     }
     buildTypes {
-        debug {
-            signingConfig signingConfigs.release
-        }
         release {
-            signingConfig signingConfigs.release
+            signingConfig System.getenv("ANDROID_KEYSTORE_PATH") ? signingConfigs.release : null
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

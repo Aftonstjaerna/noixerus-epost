@@ -72,6 +72,19 @@ jobs:
       - run: npm ci
       - run: node build.mjs --prod
       - run: npx cap sync android
+      - name: Hämta signeringsnyckeln (från GitHub-hemligheter)
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/noixerus-release.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/noixerus-release.keystore" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$KS_PW" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$KS_KEY_PW" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$KS_ALIAS" >> "$GITHUB_ENV"
+          echo "::add-mask::$KS_PW"; echo "::add-mask::$KS_KEY_PW"
       - name: Bygg APK
         working-directory: android
         env:

@@ -1,3 +1,4 @@
+import { THEMES_500, THEME_GROUPS_500 } from './themes-500.js';
 // Teman. Varje tema har färger (CSS-variabler), en "ram"-familj (chrome) som styr knappar, kanter
 // och fönsterlist, samt förslag på layout, listutseende och verktygsfält.
 //
@@ -266,6 +267,9 @@ export const MODERN_THEMES = [
 THEMES.unshift(...MODERN_THEMES);
 
 export const THEME_GROUPS = ['Toppmoderna', 'Neon', 'Mobil', 'Noixerus', 'Apple Mail', 'Outlook', 'Hotmail', 'Eudora', 'Pegasus Mail', 'Thunderbird', 'Claws Mail', 'Klassiker', 'Moderna'];
+// 500 extra teman (väder, OS, Amiga, Mario, Zelda m.fl.), se themes-500.js
+THEMES.push(...THEMES_500);
+THEME_GROUPS.push(...THEME_GROUPS_500);
 
 export function themeById(id) { return THEMES.find((t) => t.id === id) || THEMES[0]; }
 

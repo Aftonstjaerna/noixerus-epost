@@ -50,7 +50,7 @@ fs.writeFileSync('dist/index.html', `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2563eb">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https: http:; frame-src 'self' about: data:; media-src 'self' blob: mediastream:; connect-src 'self' https: capacitor: http://localhost https://localhost">
-<title>Noixerus E-post 0.10.1</title>
+<title>Noixerus E-post 0.10.2</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="app.css">
 <link rel="icon" href="icon.png">

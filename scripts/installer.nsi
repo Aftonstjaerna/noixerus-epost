@@ -3,7 +3,7 @@ Unicode true
 !include "MUI2.nsh"
 
 !ifndef VERSION
-  !define VERSION "0.9"
+  !define VERSION "0.10"
 !endif
 !ifndef SRC
   !define SRC "..\release\win-unpacked"
@@ -34,7 +34,7 @@ BrandingText "Noixerus E-post ${VERSION}"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Swedish"
 
-VIProductVersion "0.9.0.0"
+VIProductVersion "0.10.0.0"
 VIAddVersionKey /LANG=${LANG_SWEDISH} "ProductName" "Noixerus E-post"
 VIAddVersionKey /LANG=${LANG_SWEDISH} "FileDescription" "Installation av Noixerus E-post"
 VIAddVersionKey /LANG=${LANG_SWEDISH} "FileVersion" "${VERSION}"

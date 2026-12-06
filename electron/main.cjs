@@ -25,6 +25,15 @@ if (!gotLock) { app.quit(); }
 
 const cfgPath = () => path.join(app.getPath('userData'), 'fonster.json');
 function readCfg() { try { return JSON.parse(fs.readFileSync(cfgPath(), 'utf8')); } catch (e) { return {}; } }
+// Felsökningslogg: skrivs till felsokning.log i programmets datamapp (AppData\Roaming\Noixerus E-post på Windows)
+const logPath = () => path.join(app.getPath('userData'), 'felsokning.log');
+function flog(msg) {
+  try {
+    const f = logPath();
+    if (fs.existsSync(f) && fs.statSync(f).size > 2e6) fs.writeFileSync(f, '');
+    fs.appendFileSync(f, new Date().toISOString() + ' ' + msg + '\n');
+  } catch (e) {}
+}
 function writeCfg(c) { try { fs.writeFileSync(cfgPath(), JSON.stringify(c)); } catch (e) {} }
 
 const ICON = path.join(__dirname, '..', 'dist', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
@@ -63,18 +72,29 @@ function createWindow(query, opts = {}) {
   win.once('ready-to-show', () => win.show());
   // Ibland blir fönstret tomt (vitt) efter att datorn sovit eller låst sig. Då laddas sidan om.
   // Renderaren kan också ha kraschat eller hängt sig; det täcks av render-process-gone och kontrollen nedan.
-  win.webContents.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit' && !win.isDestroyed()) win.webContents.reload(); });
+  const wcLog = win.webContents;
+  flog(`fönster skapat (${query ? 'extra' : 'huvud'}) version ${app.getVersion()}`);
+  wcLog.on('render-process-gone', (e, d) => { flog(`renderer borta: ${d.reason} kod ${d.exitCode}`); if (d.reason !== 'clean-exit' && !win.isDestroyed()) wcLog.reload(); });
+  wcLog.on('unresponsive', () => flog('renderer svarar inte'));
+  wcLog.on('responsive', () => flog('renderer svarar igen'));
+  wcLog.on('did-fail-load', (e, code, desc, url) => flog(`laddning misslyckades ${code} ${desc} ${url}`));
+  wcLog.on('console-message', (e, level, message, line, source) => { if (level >= 2) flog(`konsol[${level}] ${String(message).slice(0, 300)} (${path.basename(String(source || ''))}:${line})`); });
+  win.on('hide', () => flog('fönster dolt'));
+  win.on('minimize', () => flog('fönster minimerat'));
+  win.on('restore', () => flog('fönster återställt'));
   const ensureAlive = () => {
     if (win.isDestroyed() || !win.isVisible()) return;
     const wc = win.webContents;
     const check = wc.executeJavaScript("(() => { const r = document.getElementById('root'); return !!r && r.childElementCount > 0; })()");
-    const timer = setTimeout(() => { if (!win.isDestroyed()) wc.reload(); }, 4000);
-    check.then((ok) => { clearTimeout(timer); if (!ok && !win.isDestroyed()) wc.reload(); }).catch(() => { clearTimeout(timer); if (!win.isDestroyed()) wc.reload(); });
+    const timer = setTimeout(() => { flog('kontroll: sidan svarade inte inom 4 s, laddar om'); if (!win.isDestroyed()) wc.reload(); }, 4000);
+    check.then((ok) => { clearTimeout(timer); flog(`kontroll: innehåll ${ok ? 'finns' : 'SAKNAS, laddar om'}`); if (!ok && !win.isDestroyed()) wc.reload(); }).catch((err) => { clearTimeout(timer); flog('kontroll misslyckades: ' + err.message); if (!win.isDestroyed()) wc.reload(); });
   };
   win.on('show', () => setTimeout(ensureAlive, 1000));
   win.on('focus', () => setTimeout(ensureAlive, 1000));
-  powerMonitor.on('resume', () => setTimeout(ensureAlive, 3000));
-  powerMonitor.on('unlock-screen', () => setTimeout(ensureAlive, 3000));
+  powerMonitor.on('suspend', () => flog('datorn går i vila'));
+  powerMonitor.on('resume', () => { flog('datorn vaknade'); setTimeout(ensureAlive, 3000); });
+  powerMonitor.on('lock-screen', () => flog('skärmen låst'));
+  powerMonitor.on('unlock-screen', () => { flog('skärmen upplåst'); setTimeout(ensureAlive, 3000); });
   win.on('maximize', () => win.webContents.send('win', { maximized: true }));
   win.on('unmaximize', () => win.webContents.send('win', { maximized: false }));
   if (isMain) {

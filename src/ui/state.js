@@ -183,6 +183,13 @@ function pushSearchContext() {
 }
 
 let serverTimer = null;
+// Efter att ett brev lästs eller stjärnmärkts behövs bara listan läsas om i filtrerade vyer (olästa/flaggade)
+export function refreshAfterFlag() {
+  const v = app.view;
+  if (v.kind === 'unified' && (v.role === 'unread' || v.role === 'flagged')) return refreshList();
+  bump();
+}
+
 export async function refreshList() {
   const seq = ++loadSeq;
   const v = app.view;
@@ -293,7 +300,7 @@ export function openInPane(key) {
   const delay = getSettings().markReadDelay;
   if (m && delay >= 0) {
     const targets = (m._thread || [m]).filter((x) => !x.flags.includes('\\Seen'));
-    if (targets.length) readTimer = setTimeout(() => { if (app.openKey === key) mail.setFlag(targets, '\\Seen', true).then(() => refreshList()); }, delay * 1000);
+    if (targets.length) readTimer = setTimeout(() => { if (app.openKey === key) mail.setFlag(targets, '\\Seen', true).then(() => refreshAfterFlag()); }, delay * 1000);
   }
   if (app.mobile) app.mobileScreen = 'message';
   bump();
@@ -373,13 +380,13 @@ export const actions = {
     if (!msgs.length) return;
     const on = !msgs.every((m) => m.flags.includes(flag));
     await mail.setFlag(msgs, flag, on);
-    refreshList();
+    refreshAfterFlag();
   },
   async setRead(msgs = selectedMessages(), read = true) {
     if (!msgs.length) return;
     await mail.setFlag(msgs, '\\Seen', read);
     if (!read) clearTimeout(readTimer);
-    refreshList();
+    refreshAfterFlag();
   },
   async checkMail() {
     toast('Hämtar post…', { ms: 1500 });

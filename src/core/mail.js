@@ -466,19 +466,33 @@ class MailService extends Emitter {
   }
 
   async setFlag(msgs, flag, on) {
-    // uppdatera lokalt direkt
-    const upd = msgs.map((m) => ({ ...m, flags: on ? [...new Set([...m.flags, flag])] : m.flags.filter((f) => f !== flag) }));
+    // Uppdatera lokalt direkt. Olästa räknas om med en differens i stället för att läsa hela mappen.
+    const delta = new Map();
+    const upd = msgs.map((m) => {
+      const had = m.flags.includes(flag);
+      if (flag === '\\Seen' && had !== on) {
+        const k = m.accountId + '\n' + m.folder;
+        delta.set(k, (delta.get(k) || 0) + (on ? -1 : 1));
+      }
+      return { ...m, flags: on ? [...new Set([...m.flags, flag])] : m.flags.filter((f) => f !== flag) };
+    });
     await store.putMessages(upd);
     msgs.forEach((m, i) => (m.flags = upd[i].flags));
     this.emit('flags');
+    for (const [k, d] of delta) {
+      const [accId, folder] = k.split('\n');
+      const f = this.getFolders(accId).find((x) => x.path === folder);
+      if (f) f.unseen = Math.max(0, (f.unseen || 0) + d);
+    }
+    if (delta.size) this.emit('folders');
+    // Servern skrivs över en egen snabb anslutning, så att den inte väntar på synk
     for (const g of this.groupByBox(msgs)) {
       if (g.acc.type === 'pop3') continue;
-      this.lock(g.acc.id, () => this.withImap(g.acc, async (c) => {
+      this.lock(g.acc.id + FAST, () => this.withImap(g.acc, async (c) => {
         await c.select(g.folder);
         await c.store(g.msgs.map((m) => m.uid), on ? '+FLAGS' : '-FLAGS', [flag]);
-      })).catch((e) => this.emit('error', 'Kunde inte ändra flagga: ' + e.message));
+      }, FAST)).catch((e) => this.emit('error', 'Kunde inte ändra flagga: ' + e.message));
     }
-    this.updateUnseenCounts(msgs);
   }
 
   async updateUnseenCounts(msgs) {

@@ -11,6 +11,8 @@ import { getSettings, setSettings } from './settings.js';
 import { threadify, normSubject } from './util.js';
 
 export const app = {
+  limit: 300,       // hur många brev per mapp som hämtas i listan (ökas vid scroll)
+  hasMore: false,   // finns fler brev att visa i den här vyn
   view: { kind: 'unified', role: 'inbox' },
   messages: [],      // poster i aktuell vy (sorterade, ev. trådade)
   rows: [],          // rader som visas (trådar => första meddelandet + _thread)
@@ -81,9 +83,16 @@ export function viewTitle(v = app.view) {
 
 const EXCLUDE = new Set(['trash', 'junk']);
 
-async function loadMessages(v) {
+// Sidvis hämtning gäller när listan är sorterad på datum, nyast först. Då räcker de senaste breven.
+function pagedView() {
+  const s = getSettings();
+  return (s.sortBy || 'date') === 'date' && s.sortDir !== 'asc';
+}
+
+async function loadMessages(v, limit) {
   const accs = getAccounts().filter((a) => a.enabled);
-  if (v.kind === 'folder') return store.getBox(v.accountId, v.path);
+  const paged = pagedView();
+  if (v.kind === 'folder') return paged ? store.getBoxTop(v.accountId, v.path, limit) : store.getBox(v.accountId, v.path);
   if (v.kind === 'label') {
     const all = await store.getAccountMessages(v.accountId);
     return dedupe(all.filter((m) => (m.labels || []).includes(v.label)));
@@ -96,7 +105,7 @@ async function loadMessages(v) {
       for (const a of useAccs) {
         const f = mail.folderByRole(a, v.role === 'all' ? 'inbox' : v.role);
         if (v.role === 'all') { out.push(...(await store.getAccountMessages(a.id)).filter((m) => !isRole(a, m.folder, EXCLUDE))); continue; }
-        if (f) out.push(...(await store.getBox(a.id, f.path)));
+        if (f) out.push(...(await (paged ? store.getBoxTop(a.id, f.path, limit) : store.getBox(a.id, f.path))));
       }
       return v.role === 'all' ? dedupe(out) : out;
     }
@@ -213,8 +222,10 @@ export async function refreshList() {
     }
   } else {
     app.hl = null;
-    try { list = await loadMessages(v); } catch (e) { list = []; }
+    try { list = await loadMessages(v, app.limit); } catch (e) { list = []; }
     if (seq !== loadSeq) return;
+    // sidvis: om vi fick fullt antal finns troligen fler brev
+    app.hasMore = pagedView() && (v.kind === 'folder' || ['inbox', 'drafts', 'sent'].includes(v.role)) && list.length >= app.limit;
   }
   sortList(list);
   app.messages = list;
@@ -250,6 +261,7 @@ export async function setView(v, { keepSearch } = {}) {
   app.openKey = null;
   app.mobileScreen = 'list';
   app.drawer = false;
+  app.limit = 300;
   localStorage.setItem('noix.lastView', JSON.stringify(v));
   await refreshList();
   // synka mappen i bakgrunden
@@ -306,10 +318,20 @@ export function openInPane(key) {
   bump();
 }
 
+let moreBusy = false;
+// Hämtar fler brev i listan (anropas när användaren scrollar eller flyttar sig nära slutet)
+export async function loadMore() {
+  if (!app.hasMore || app.query || moreBusy) return;
+  moreBusy = true;
+  app.limit += 300;
+  try { await refreshList(); } finally { moreBusy = false; }
+}
+
 export function moveFocus(delta, extend) {
   if (!app.rows.length) return;
   let i = app.rows.findIndex((m) => m.key === app.focus);
   i = Math.max(0, Math.min(app.rows.length - 1, (i < 0 ? -1 : i) + delta));
+  if (app.hasMore && app.rows.length - i < 30) loadMore();
   selectRow(app.rows[i].key, { shiftKey: extend });
 }
 

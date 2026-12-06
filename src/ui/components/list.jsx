@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Component } from 'preact';
 import { Icon } from '../icons.jsx';
-import { app, bump, selectRow, openMenu, actions, viewTitle, refreshList, moveFocus, selectedMessages, openInPane, errToast } from '../state.js';
+import { app, bump, selectRow, openMenu, actions, viewTitle, refreshList, moveFocus, selectedMessages, openInPane, errToast, loadMore } from '../state.js';
 import { chromeScroll } from '../state.js';
 import { getSettings, setSettings, COLUMNS, baseTextPx } from '../settings.js';
 import { getAccount, getAccounts, isGmail } from '../../core/accounts.js';
@@ -316,6 +316,7 @@ export function MessageList({ style: paneStyle, listStyle, showHead = true }) {
       <div class="vlist" tabIndex={0} ref={scroller} onKeyDown={onKey} onScroll={(e) => {
         const el = e.target, top = el.scrollTop;
         if (!rafPending.current) { rafPending.current = requestAnimationFrame(() => { rafPending.current = 0; setScroll({ top: el.scrollTop, h: el.clientHeight }); }); }
+        if (app.hasMore && el.scrollHeight - el.scrollTop - el.clientHeight < 1200) loadMore();
         if (style === 'mobile') {
           const fab = document.querySelector('.mobile .fab');
           if (fab && Math.abs(top - lastTop.current) > 6) fab.classList.toggle('hide', top > lastTop.current && top > 80);

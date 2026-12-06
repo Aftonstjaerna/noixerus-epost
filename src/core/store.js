@@ -18,7 +18,7 @@ export function openDb(name = 'noixerus-epost') {
 
 function openRaw(name) {
   return new Promise((resolve, reject) => {
-    const r = indexedDB.open(name, 2);
+    const r = indexedDB.open(name, 3);
     r.onupgradeneeded = (ev) => {
       const db = r.result;
       if (ev.oldVersion < 1) {
@@ -31,6 +31,11 @@ function openRaw(name) {
         f.createIndex('acc', 'accountId');
         db.createObjectStore('contacts', { keyPath: 'address' });
         db.createObjectStore('kv', { keyPath: 'k' });
+      }
+      if (ev.oldVersion < 3) {
+        // Version 3: index på (mapp, uid) så att de senaste breven kan hämtas utan att läsa hela mappen
+        const ms = r.transaction.objectStore('messages');
+        if (!ms.indexNames.contains('boxuid')) ms.createIndex('boxuid', ['box', 'uid']);
       }
       if (ev.oldVersion < 2) {
         // Version 2: brödtexten ligger i en egen lagring så att listor laddas snabbt
@@ -102,6 +107,21 @@ export const store = {
   },
   async getBox(acc, folder) {
     return tx(['messages'], 'readonly', (t) => req(t.objectStore('messages').index('box').getAll(boxKey(acc, folder))));
+  },
+  // De n senaste breven i en mapp (högst uid först). Läser bara n poster, inte hela mappen.
+  async getBoxTop(acc, folder, n) {
+    const b = boxKey(acc, folder);
+    return tx(['messages'], 'readonly', (t) => new Promise((res, rej) => {
+      const out = [];
+      const cur = t.objectStore('messages').index('boxuid').openCursor(IDBKeyRange.bound([b, 0], [b, Infinity]), 'prev');
+      cur.onsuccess = () => {
+        const c = cur.result;
+        if (!c || out.length >= n) return res(out);
+        out.push(c.value);
+        c.continue();
+      };
+      cur.onerror = () => rej(cur.error);
+    }));
   },
   async getAccountMessages(acc) {
     return tx(['messages'], 'readonly', (t) => req(t.objectStore('messages').index('acc').getAll(acc)));

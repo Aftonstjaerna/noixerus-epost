@@ -6,7 +6,18 @@ export const msgKey = (acc, folder, uid) => acc + '\u0001' + folder + '\u0001' +
 
 export function openDb(name = 'noixerus-epost') {
   if (dbp) return dbp;
-  dbp = new Promise((resolve, reject) => {
+  dbp = openRaw(name).catch(async () => {
+    // Uppgraderingen av den lokala databasen misslyckades (t.ex. avbruten i upgradeneeded).
+    // Den lokala databasen är bara en kopia av servern, så den töms och byggs om från början.
+    // Konton ligger i localStorage och påverkas inte.
+    await new Promise((res) => { const d = indexedDB.deleteDatabase(name); d.onsuccess = d.onerror = d.onblocked = () => res(); });
+    return openRaw(name);
+  });
+  return dbp;
+}
+
+function openRaw(name) {
+  return new Promise((resolve, reject) => {
     const r = indexedDB.open(name, 2);
     r.onupgradeneeded = (ev) => {
       const db = r.result;
@@ -39,7 +50,6 @@ export function openDb(name = 'noixerus-epost') {
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
-  return dbp;
 }
 
 function req(r) {

@@ -129,7 +129,7 @@ export function buildMessage(m) {
   if (m.priority === 'high') { h.push('X-Priority: 1 (Highest)'); h.push('Importance: High'); }
   if (m.readReceipt && m.from) h.push('Disposition-Notification-To: ' + formatAddress(m.from));
   h.push('MIME-Version: 1.0');
-  h.push('User-Agent: Noixerus E-post 0.10');
+  h.push('User-Agent: Noixerus E-post 0.10.1');
 
   const textPart = () => [
     'Content-Type: text/plain; charset=utf-8; format=flowed'.replace('; format=flowed', ''),

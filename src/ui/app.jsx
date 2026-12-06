@@ -427,12 +427,16 @@ function MobileLayout({ e }) {
   const title = typeof t === 'string' ? t : t.title;
   const sub = typeof t === 'string' ? (getAccounts().length > 1 ? 'Alla konton' : (getAccounts()[0] ? getAccounts()[0].name || getAccounts()[0].email : '')) : t.sub;
   const openDrawer = () => { app.drawer = true; bump(); };
-  const searchInput = (ph, autoFocus) => (
-    <input type="search" placeholder={ph} value={q} autoFocus={autoFocus}
-      onInput={(ev) => { setQ(ev.target.value); run(ev.target.value); }}
-      onKeyDown={(ev) => { if (ev.key === 'Enter') ev.target.blur(); }} />
-  );
   const clearSearch = () => { setQ(''); setSearching(false); app.query = ''; app.serverHits = null; refreshList(); };
+  // Textfältet med en x-knapp i samma pill som tömmer sökningen med ett tryck
+  const searchInput = (ph, autoFocus) => (
+    <>
+      <input type="search" placeholder={ph} value={q} autoFocus={autoFocus}
+        onInput={(ev) => { setQ(ev.target.value); run(ev.target.value); }}
+        onKeyDown={(ev) => { if (ev.key === 'Enter') ev.target.blur(); }} />
+      {q ? <button class="clr-m" aria-label="Rensa sökningen" onMouseDown={(ev) => ev.preventDefault()} onClick={() => { setQ(''); app.query = ''; app.serverHits = null; refreshList(); }}><Icon name="close" size={16} /></button> : null}
+    </>
+  );
   let header;
   if (style === 'material') {
     header = (
@@ -440,7 +444,7 @@ function MobileLayout({ e }) {
         <div class="mpill">
           <button class="iconbtn" onClick={openDrawer}><Icon name="menu" size={22} /></button>
           {searchInput('Sök i e-post')}
-          {q ? <button class="iconbtn" onClick={clearSearch}><Icon name="close" size={20} /></button> : <button class="iconbtn" onClick={mobileMenu}><Icon name="more" size={22} /></button>}
+          {q ? null : <button class="iconbtn" onClick={mobileMenu}><Icon name="more" size={22} /></button>}
         </div>
         <div class="msub">{title}{sub ? ' · ' + sub : ''}</div>
       </div>
@@ -454,7 +458,7 @@ function MobileLayout({ e }) {
           <button class="txtbtn" onClick={mobileMenu}>Redigera</button>
         </div>
         <div class="mbig">{title}</div>
-        <div class="mpill"><Icon name="search" size={17} />{searchInput('Sök')}{q ? <button class="iconbtn" onClick={clearSearch}><Icon name="close" size={16} /></button> : null}</div>
+        <div class="mpill"><Icon name="search" size={17} />{searchInput('Sök')}</div>
       </div>
     );
   } else if (style === 'oneui' || style === 'glass') {

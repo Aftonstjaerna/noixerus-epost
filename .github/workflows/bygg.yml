@@ -1,6 +1,6 @@
 # Bygger Noixerus E-post för Windows, macOS (Apple Silicon) och Android.
 # Körs vid varje push och kan startas för hand under fliken Actions → "Bygg Noixerus E-post" → Run workflow.
-# Färdiga filer hamnar under "Artifacts" längst ner på körningens sida.
+# Färdiga filer läggs direkt i releasen "senaste" (inte som artefakter, eftersom artefaktlagret i GitHub kan vara fullt).
 name: Bygg Noixerus E-post
 
 on:
@@ -21,7 +21,7 @@ jobs:
       - run: npm test
 
   windows:
-    needs: test
+    needs: release
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -31,12 +31,10 @@ jobs:
       - run: node build.mjs --prod
       - run: npx electron-builder --win nsis portable --x64 --arm64
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Noixerus-E-post-Windows
-          path: |
-            release/*.exe
-          if-no-files-found: error
+      - name: Lägg till i releasen "senaste"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload senaste release/*.exe --clobber -R ${{ github.repository }}
 
   # Mac-versionen byggs på Linux (GitHubs Mac-kö är ofta full) och ad hoc-signeras med rcodesign.
   mac:
@@ -63,7 +61,7 @@ jobs:
         run: gh release upload senaste Noixerus-E-post-*-Mac-AppleSilicon.zip --clobber -R ${{ github.repository }}
 
   android:
-    needs: test
+    needs: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -83,29 +81,23 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
       - run: mv android/app/build/outputs/apk/release/app-release.apk "Noixerus-E-post-Android.apk"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Noixerus-E-post-Android
-          path: Noixerus-E-post-Android.apk
-          if-no-files-found: error
+      - name: Lägg till i releasen "senaste"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload senaste Noixerus-E-post-Android.apk --clobber -R ${{ github.repository }}
 
-  # Lägger alla färdiga filer som en release med namnet "senaste" (precis som Filter).
+  # Skapar releasen "senaste" först (tom). Byggen lägger sedan till sina filer med gh release upload.
   release:
-    needs: [windows, android]
-    if: always() && needs.android.result == 'success'
+    needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with: { path: filer, merge-multiple: true }
-      - name: Publicera som release
+      - name: Skapa om releasen "senaste"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -la filer
           gh release delete senaste --yes --cleanup-tag || true
-          gh release create senaste filer/* \
+          gh release create senaste \
             --title "Noixerus E-post – senaste versionen" \
-            --notes "Byggd $(date -u +'%Y-%m-%d %H:%M') UTC från version $(node -p "require('./package.json').version").
+            --notes "Byggd $(date -u +'%Y-%m-%d %H:%M') UTC från version $(node -p "require('./package.json').version"). Filerna läggs till när respektive bygge är klart.
           Android: ladda ner Noixerus-E-post-Android.apk och öppna den på telefonen.
           Windows: Noixerus-E-post-*-win-x64.exe (installation). Mac (Apple Silicon): Noixerus-E-post-*-Mac-AppleSilicon.zip."

@@ -2,6 +2,9 @@
 import { platform } from './platform.js';
 import { b64encode, randomBytes, enc, utf8 } from './bytes.js';
 
+// Standard-klient-ID för Microsoft (appregistrering i Entra). Används om inget eget angetts under Inställningar.
+export const MS_DEFAULT_CLIENT_ID = 'ed2f960f-28c0-46bb-8d10-0bc030f563bb';
+
 export const OAUTH = {
   google: {
     authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -30,14 +33,15 @@ function form(obj) {
 // Startar inloggning i webbläsaren och väntar på svaret. Returnerar {accessToken, refreshToken, expires}
 export async function oauthLogin(kind, client, loginHint) {
   const cfg = OAUTH[kind];
-  if (!client || !client.clientId) throw new Error('Inget klient-ID för ' + (kind === 'google' ? 'Google' : 'Microsoft') + '. Lägg in det under Inställningar → Avancerat.');
+  const clientId = (client && client.clientId) || (kind === 'microsoft' ? MS_DEFAULT_CLIENT_ID : '');
+  if (!clientId) throw new Error('Inget klient-ID för ' + (kind === 'google' ? 'Google' : 'Microsoft') + '. Lägg in det under Inställningar → Avancerat.');
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(await sha256(verifier));
   const state = b64url(randomBytes(12));
   const server = await platform.net.listen({ host: '127.0.0.1', port: 0 });
   const redirect = `http://127.0.0.1:${server.port}/`;
   const url = cfg.authUrl + '?' + form({
-    client_id: client.clientId, response_type: 'code', redirect_uri: redirect, scope: cfg.scope,
+    client_id: clientId, response_type: 'code', redirect_uri: redirect, scope: cfg.scope,
     code_challenge: challenge, code_challenge_method: 'S256', state, login_hint: loginHint, ...cfg.extra,
   });
   const codePromise = new Promise((resolve, reject) => {
@@ -69,7 +73,7 @@ export async function oauthLogin(kind, client, loginHint) {
   const r = await platform.http.request({
     method: 'POST', url: cfg.tokenUrl,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form({ client_id: client.clientId, client_secret: client.clientSecret, code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirect }),
+    body: form({ client_id: clientId, client_secret: client.clientSecret, code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirect }),
   });
   const j = JSON.parse(r.text || '{}');
   if (!j.access_token) throw new Error('Kunde inte hämta åtkomstnyckel: ' + (j.error_description || j.error || r.status));
@@ -81,7 +85,7 @@ export async function oauthRefresh(kind, client, refreshToken) {
   const r = await platform.http.request({
     method: 'POST', url: cfg.tokenUrl,
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form({ client_id: client.clientId, client_secret: client.clientSecret, refresh_token: refreshToken, grant_type: 'refresh_token', scope: kind === 'microsoft' ? cfg.scope : undefined }),
+    body: form({ client_id: (client && client.clientId) || (kind === 'microsoft' ? MS_DEFAULT_CLIENT_ID : ''), client_secret: client.clientSecret, refresh_token: refreshToken, grant_type: 'refresh_token', scope: kind === 'microsoft' ? cfg.scope : undefined }),
   });
   const j = JSON.parse(r.text || '{}');
   if (!j.access_token) throw new Error('Inloggningen har gått ut – logga in igen (' + (j.error_description || j.error || r.status) + ')');

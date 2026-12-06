@@ -1,5 +1,5 @@
 // Noixerus E-post – Electron-huvudprocess (Windows och macOS)
-const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, Menu, net: enet, session, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage, Menu, net: enet, session, nativeImage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -61,6 +61,20 @@ function createWindow(query, opts = {}) {
   if (isMain && cfg.maximized) win.maximize();
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'), { query: query || {} });
   win.once('ready-to-show', () => win.show());
+  // Ibland blir fönstret tomt (vitt) efter att datorn sovit eller låst sig. Då laddas sidan om.
+  // Renderaren kan också ha kraschat eller hängt sig; det täcks av render-process-gone och kontrollen nedan.
+  win.webContents.on('render-process-gone', (e, d) => { if (d.reason !== 'clean-exit' && !win.isDestroyed()) win.webContents.reload(); });
+  const ensureAlive = () => {
+    if (win.isDestroyed() || !win.isVisible()) return;
+    const wc = win.webContents;
+    const check = wc.executeJavaScript("(() => { const r = document.getElementById('root'); return !!r && r.childElementCount > 0; })()");
+    const timer = setTimeout(() => { if (!win.isDestroyed()) wc.reload(); }, 4000);
+    check.then((ok) => { clearTimeout(timer); if (!ok && !win.isDestroyed()) wc.reload(); }).catch(() => { clearTimeout(timer); if (!win.isDestroyed()) wc.reload(); });
+  };
+  win.on('show', () => setTimeout(ensureAlive, 1000));
+  win.on('focus', () => setTimeout(ensureAlive, 1000));
+  powerMonitor.on('resume', () => setTimeout(ensureAlive, 3000));
+  powerMonitor.on('unlock-screen', () => setTimeout(ensureAlive, 3000));
   win.on('maximize', () => win.webContents.send('win', { maximized: true }));
   win.on('unmaximize', () => win.webContents.send('win', { maximized: false }));
   if (isMain) {

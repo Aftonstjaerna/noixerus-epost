@@ -117,8 +117,10 @@ function Scanner({ onCode }) {
           if (!alive) return;
           const v = video.current;
           if (v && v.videoWidth) {
-            canvas.width = v.videoWidth; canvas.height = v.videoHeight;
-            ctx.drawImage(v, 0, 0);
+            // Skanna i lägre upplösning (max 640 px) så att det går snabbt på mobilen
+            const k = Math.min(1, 640 / v.videoWidth);
+            canvas.width = Math.round(v.videoWidth * k); canvas.height = Math.round(v.videoHeight * k);
+            ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
             const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
             const c = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
             if (c && /^NOIXSYNC:/i.test(c.data)) { onCode(c.data); return; }

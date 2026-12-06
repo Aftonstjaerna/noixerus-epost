@@ -34,6 +34,8 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -69,7 +71,10 @@ import javax.net.ssl.SSLSocketFactory;
  * TCP/TLS-anslutningar (IMAP, POP3, SMTP), tillfällig server för kontosynk,
  * krypterad lagring i Android Keystore, filer, aviseringar och statusfältets färg.
  */
-@CapacitorPlugin(name = "NoixNative")
+@CapacitorPlugin(
+    name = "NoixNative",
+    permissions = { @Permission(strings = { Manifest.permission.CAMERA }, alias = "camera") }
+)
 public class NoixNativePlugin extends Plugin {
 
     private static final String KEY_ALIAS = "noixerus-epost";
@@ -467,11 +472,18 @@ public class NoixNativePlugin extends Plugin {
         }
     }
 
+    // Väntar på svaret från användaren, så att kameran inte startas innan behörigheten finns
     @PluginMethod
     public void requestCamera(PluginCall call) {
-        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            getActivity().requestPermissions(new String[] { Manifest.permission.CAMERA }, 4712);
+        if (getPermissionState("camera") == com.getcapacitor.PermissionState.GRANTED) {
+            call.resolve();
+            return;
         }
+        requestPermissionForAlias("camera", call, "cameraPermsCallback");
+    }
+
+    @PermissionCallback
+    private void cameraPermsCallback(PluginCall call) {
         call.resolve();
     }
 

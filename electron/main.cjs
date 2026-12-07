@@ -52,6 +52,8 @@ function createWindow(query, opts = {}) {
     minWidth: 420,
     minHeight: 300,
     frame: cfg.frame === 'system',
+    // På Mac: använd macOS egna stäng-, minimera- och zoomknappar (trafikljus) i egen titelrad
+    ...(process.platform === 'darwin' && cfg.frame !== 'system' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 14 } } : {}),
     title: 'Noixerus E-post',
     icon: ICON,
     backgroundColor: '#f5f6f8',

@@ -449,3 +449,6 @@ video.scan { width: 100%; max-width: 420px; border-radius: 12px; background: #00
 .mpill input[type=search] { flex: 1; min-width: 0; }
 .mpill .clr-m { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin-left: 4px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--fg) 14%, transparent); color: inherit; cursor: pointer; }
 .mpill .clr-m:active { background: color-mix(in srgb, var(--fg) 26%, transparent); }
+
+/* Plats för macOS trafikljus i egen titelrad (knapparna ritas av systemet) */
+.native-lights-space { flex: 0 0 76px; width: 76px; }

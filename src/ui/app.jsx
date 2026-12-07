@@ -53,8 +53,9 @@ function TitleBar({ e, title }) {
   }, []);
   if (!platform.window || getSettings().windowFrame === 'system' || platform.isMobile) return null;
   const w = platform.window;
-  const mac = ['macmodern', 'yosemite', 'aqua', 'metal'].includes(e.themeObj.chrome);
-  const ctrls = mac ? null : (
+  // På Mac används macOS egna trafikljus (stäng, minimera, zooma) i stället för temats egna knappar
+  const native = /Mac/.test(navigator.platform || '');
+  const ctrls = native ? null : (
     <div class="wc">
       <button onClick={() => w.minimize()} title="Minimera"><Icon name="min" size={14} /></button>
       <button onClick={() => w.maximize()} title="Maximera"><Icon name="max" size={12} /></button>
@@ -63,11 +64,9 @@ function TitleBar({ e, title }) {
   );
   return (
     <div class={'titlebar' + (focused ? '' : ' inactive')} onDblClick={() => w.maximize()}>
-      {mac ? (
-        <div class="lights"><button class="l1" onClick={() => w.close()} title="Stäng" /><button class="l2" onClick={() => w.minimize()} title="Minimera" /><button class="l3" onClick={() => w.maximize()} title="Zooma" /></div>
-      ) : <img class="appicon" src="icon.png" alt="" />}
+      {native ? <div class="native-lights-space" /> : <img class="appicon" src="icon.png" alt="" />}
       <div class="ttl">{title}</div>
-      {ctrls || <div style={{ width: '60px' }} />}
+      {ctrls || <div class="native-lights-space" />}
     </div>
   );
 }

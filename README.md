@@ -1,4 +1,4 @@
-# Noixerus E-post 0.10.5
+# Noixerus E-post 0.10.51
 
 Ett e-postprogram för **Windows 11**, **macOS (Apple Silicon)** och **Android**. Det gör bara e-post: inga kalendrar och inga chattar.
 

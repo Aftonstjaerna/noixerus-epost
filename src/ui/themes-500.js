@@ -1,5 +1,5 @@
-// 500 teman genererade från 100 inspirationskällor (väder, vatten, gamla och nya OS, Amiga, Commodore,
-// Mario, Nintendo, Zelda, Sega, demoscenen, Benefactor, retro, modern, kodeditorer och svenska årstider).
+// 600 teman genererade från 120 inspirationskällor (väder, vatten, gamla och nya OS, Amiga, Commodore,
+// Mario, Nintendo, Zelda, Sega, demoscenen, Benefactor, retro, modern, kodeditorer och svenska årstider, högtider och säsonger).
 // Varje källa ger fem varianter: Ljus, Mörk, Neon, Pastell och Kontrast. Färgerna räknas ut från
 // källans accentfärg, så varianterna hänger ihop med varandra.
 
@@ -135,6 +135,27 @@ const SEEDS = [
   ['vintersol', 'Vintersol', 'Svenskt', '#8fb8de', 'glass', 'sys', '12px'],
   ['falu', 'Falurött', 'Svenskt', '#b22222', 'modern', 'serif', '6px'],
   ['gotland', 'Gotland', 'Svenskt', '#5b7c99', 'modern', 'sys', '8px'],
+  // Högtider och säsonger
+  ['jul', 'Jul', 'Högtider', '#c8102e', 'modern', 'round', '12px'],
+  ['julgran', 'Julgran', 'Högtider', '#1f7a3a', 'modern', 'round', '12px'],
+  ['nyar', 'Nyår', 'Högtider', '#d4af37', 'glass', 'sys', '10px'],
+  ['pask', 'Påsk', 'Högtider', '#f7c948', 'modern', 'round', '14px'],
+  ['pasktulpan', 'Påsktulpan', 'Högtider', '#ff8fab', 'modern', 'round', '14px'],
+  ['valborg', 'Valborg', 'Högtider', '#ff7a00', 'modern', 'sys', '8px'],
+  ['sankthans', 'Sankt Hans', 'Högtider', '#ffb703', 'glass', 'sys', '12px'],
+  ['halloween', 'Halloween', 'Högtider', '#ff6a00', 'modern', 'mono', '4px'],
+  ['spokhus', 'Spökhus', 'Högtider', '#7fff00', 'win95', 'crt', '0px'],
+  ['fladdermus', 'Fladdermus', 'Högtider', '#7b2cbf', 'modern', 'sys', '6px'],
+  ['valentin', 'Alla hjärtans dag', 'Högtider', '#e63946', 'modern', 'round', '16px'],
+  ['karneval', 'Karneval', 'Högtider', '#ff3da8', 'modern', 'round', '14px'],
+  ['tacksagelse', 'Tacksägelse', 'Högtider', '#a0522d', 'flat', 'serif', '6px'],
+  ['host', 'Höst', 'Högtider', '#b5651d', 'flat', 'serif', '8px'],
+  ['vinter', 'Vinter', 'Högtider', '#9fd8ef', 'glass', 'sys', '12px'],
+  ['var', 'Vår', 'Högtider', '#8bc34a', 'flat', 'round', '12px'],
+  ['sommarlov', 'Sommarlov', 'Högtider', '#ffa62b', 'modern', 'round', '14px'],
+  ['skolstart', 'Skolstart', 'Högtider', '#2e86ab', 'modern', 'sys', '8px'],
+  ['fodelsedag', 'Födelsedag', 'Högtider', '#ff5fa2', 'modern', 'round', '16px'],
+  ['tomtenisse', 'Tomtenisse', 'Högtider', '#d62828', 'win31', 'mssans', '0px'],
 ];
 
 const MODES = ['Ljus', 'Mörk', 'Neon', 'Pastell', 'Kontrast'];

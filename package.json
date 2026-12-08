@@ -1,6 +1,6 @@
 {
   "name": "noixerus-epost",
-  "version": "0.10.3",
+  "version": "0.10.4",
   "description": "Noixerus E-post – e-postprogram för Windows, macOS och Android",
   "main": "electron/main.cjs",
   "scripts": {

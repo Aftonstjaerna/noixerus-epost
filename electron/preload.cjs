@@ -41,4 +41,6 @@ contextBridge.exposeInMainWorld('noixNative', {
   win: (cmd, a, b) => ipcRenderer.send('win', cmd, a, b),
   info: () => ipcRenderer.invoke('win:info'),
   onMailto: (fn) => { mailtoListeners.push(fn); },
+  updCheck: () => ipcRenderer.invoke('upd:check'),
+  updInstall: (info) => ipcRenderer.invoke('upd:install', info),
 });

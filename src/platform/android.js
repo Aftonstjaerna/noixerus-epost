@@ -5,6 +5,7 @@ import { b64encode, b64decode } from '../core/bytes.js';
 
 export async function androidPlatform() {
   const N = registerPlugin('NoixNative');
+  const U = registerPlugin('NoixUpdate');
   const socks = new Map();   // id -> {data, close, error, queue}
   const servers = new Map(); // sid -> fn
   const handlerFor = (id) => {
@@ -40,6 +41,10 @@ export async function androidPlatform() {
   return {
     name: 'Android',
     deviceName: info.device || 'Android',
+    update: {
+      check: async () => { const r = await U.check(); return r && r.version ? r : null; },
+      install: (info) => U.install({ url: info.url, sha256: info.sha256 }),
+    },
     isMobile: true,
     net: {
       async connect({ host, port, tls }) {

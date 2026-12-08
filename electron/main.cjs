@@ -216,6 +216,9 @@ ipcMain.handle('file:open', async (e, name, data) => {
   const err = await shell.openPath(p);
   return err || null;
 });
+const updater = require('./updater.cjs');
+ipcMain.handle('upd:check', () => updater.check().catch(() => null));
+ipcMain.handle('upd:install', (e, info) => updater.install(info));
 ipcMain.on('open-external', (e, url) => { if (/^(https?|mailto):/i.test(url)) shell.openExternal(url); });
 
 ipcMain.handle('print', async (e, html) => {

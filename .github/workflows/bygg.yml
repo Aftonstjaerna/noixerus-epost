@@ -35,6 +35,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload senaste release/*.exe --clobber -R ${{ github.repository }}
+      - name: Versionsfil för automatisk uppdatering (Windows)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          F=$(ls release/*-win-x64.exe | head -1)
+          N=$(basename "$F")
+          V=$(node -p "require('./package.json').version")
+          SHA=$(sha256sum "$F" | cut -d' ' -f1)
+          printf '{"version":"%s","url":"https://github.com/%s/releases/download/senaste/%s","sha256":"%s"}\n' "$V" "$GITHUB_REPOSITORY" "$N" "$SHA" > update-windows.json
+          gh release upload senaste update-windows.json --clobber -R "$GITHUB_REPOSITORY"
 
   # Mac-versionen byggs på Linux (GitHubs Mac-kö är ofta full) och ad hoc-signeras med rcodesign.
   mac:
@@ -59,6 +70,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload senaste Noixerus-E-post-*-Mac-AppleSilicon.zip --clobber -R ${{ github.repository }}
+      - name: Versionsfil för uppdateringsinfo (Mac)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          F=$(ls Noixerus-E-post-*-Mac-AppleSilicon.zip | head -1)
+          SHA=$(sha256sum "$F" | cut -d' ' -f1)
+          printf '{"version":"%s","url":"https://github.com/%s/releases/download/senaste/%s","sha256":"%s"}\n' "$V" "$GITHUB_REPOSITORY" "$F" "$SHA" > update-mac.json
+          gh release upload senaste update-mac.json --clobber -R "$GITHUB_REPOSITORY"
 
   android:
     needs: release
@@ -98,6 +118,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload senaste Noixerus-E-post-Android.apk --clobber -R ${{ github.repository }}
+      - name: Versionsfil för automatisk uppdatering (Android)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          SHA=$(sha256sum Noixerus-E-post-Android.apk | cut -d' ' -f1)
+          printf '{"version":"%s","url":"https://github.com/%s/releases/download/senaste/%s","sha256":"%s"}\n' "$V" "$GITHUB_REPOSITORY" "Noixerus-E-post-Android.apk" "$SHA" > update-android.json
+          gh release upload senaste update-android.json --clobber -R "$GITHUB_REPOSITORY"
 
   # Skapar releasen "senaste" först (tom). Byggen lägger sedan till sina filer med gh release upload.
   release:

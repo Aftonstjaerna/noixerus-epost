@@ -452,3 +452,11 @@ video.scan { width: 100%; max-width: 420px; border-radius: 12px; background: #00
 
 /* Plats för macOS trafikljus i egen titelrad (knapparna ritas av systemet) */
 .native-lights-space { flex: 0 0 76px; width: 76px; }
+
+/* Uppdateringsrutan i nedre högra hörnet */
+#upd-host { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 1000; max-width: min(420px, calc(100vw - 24px)); }
+.upd-bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--accent); color: var(--accent-fg); box-shadow: 0 6px 24px rgba(0,0,0,.25); font-size: 13px; }
+.upd-bar span { flex: 1; min-width: 0; }
+.upd-bar button { border: 0; border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; background: rgba(255,255,255,.18); color: inherit; }
+.upd-bar .upd-go { background: var(--accent-fg); color: var(--accent); font-weight: 600; }
+.upd-bar button:disabled { opacity: .6; cursor: default; }

@@ -1,4 +1,4 @@
-# Noixerus E-post 0.10.3
+# Noixerus E-post 0.10.4
 
 Ett e-postprogram för **Windows 11**, **macOS (Apple Silicon)** och **Android**. Det gör bara e-post: inga kalendrar och inga chattar.
 
@@ -108,6 +108,7 @@ Det enklaste sättet att få alla tre plattformarna är att lägga projektet i e
 - **0.5** (2026-12-05): blixtsnabb öppning av brev – egen snabb serveranslutning som aldrig väntar på synk/indexering, förhämtning av brevet man pekar på och grannbreven, brev hålls tolkade i minnet, inget omladdning när brevet markeras som läst.
 - **0.6** (2026-12-05): ny enkel skrivvy på mobilen (ikoner för bifoga/skicka, Kopia/Dold bakom en pil, formateringsrad bara när man skriver), inget hamnar längre bakom kamerahålet, statusraden kan döljas automatiskt när man skrollar (standard), alltid döljas eller alltid synas, valbart att använda ytan bakom kameran.
 - **0.7** (2026-12-05): Windows – rätt ikon i aktivitetsfältet och dockor (varje fönster bär sin ikon, sitt namn och startkommando), även för den portabla versionen.
+- **0.10.4** (2026-12-08): Automatisk uppdatering. Vid start kontrolleras om en nyare version finns. Windows och Android kan uppdatera med ett klick. På Mac öppnas nedladdningen.
 - **0.10.3** (2026-12-07): På Mac används macOS egna trafikljus (stäng, minimera, zooma) i stället för temats egna knappar.
 - **0.10.2** (2026-12-06): 500 nya teman (väder, vatten, gamla och nya OS, Amiga, Commodore, Mario, Nintendo, Zelda, Sega, demoscenen, Benefactor, retro, kodeditorer och svenska årstider), i varianterna Ljus, Mörk, Neon, Pastell och Kontrast.
 - **0.10.1** (2026-12-06): Microsoft-konton (msn.com, Outlook.com) loggar in med ett inbyggt klient-ID, så inget behöver fyllas i under Avancerat. Listan laddas sidvis (senaste 300 brev per mapp, mer vid scroll) och går snabbare med många brev. Sökfältet i mobilappen har en x-knapp för att rensa sökningen.

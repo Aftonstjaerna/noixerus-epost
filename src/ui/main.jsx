@@ -12,6 +12,7 @@ import { app, bump, refreshList, setView, toast } from './state.js';
 import { debounce } from './util.js';
 import { startIndex, onIndexState } from '../core/searchclient.js';
 import { themeById } from './themes.js';
+import { UpdateBar, checkForUpdates } from './update.jsx';
 import { electronPlatform } from '../platform/electron-renderer.js';
 import { androidPlatform } from '../platform/android.js';
 
@@ -20,6 +21,10 @@ async function boot() {
   else if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) setPlatform(await androidPlatform());
   else setPlatform({ name: 'Webbläsare (demo)' });
   if (platform.init) await platform.init();
+  // Uppdateringsrutan och kontroll av nyare version (körs i bakgrunden)
+  const updHost = document.createElement('div'); updHost.id = 'upd-host'; document.body.appendChild(updHost);
+  render(<UpdateBar />, updHost);
+  checkForUpdates();
 
   const params = new URLSearchParams(location.search);
   const composeId = params.get('compose');

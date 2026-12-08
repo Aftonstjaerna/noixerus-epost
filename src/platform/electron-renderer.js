@@ -48,6 +48,10 @@ export function electronPlatform() {
       openWindow: (query, opts) => N.win('open', query, opts),
       setFrame: (f) => N.win('frame', f),
     },
+    update: {
+      check: () => N.updCheck(),
+      install: (info) => N.updInstall(info),
+    },
     isMobile: false,
   };
   p.init = async () => { const i = await N.info(); p.deviceName = i.device || p.deviceName; };

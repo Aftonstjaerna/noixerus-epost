@@ -15,7 +15,7 @@ import { AccountDialog } from './components/account.jsx';
 import { SyncDialog } from './components/sync.jsx';
 import { GlobalMenu, Toasts, Splitter, ConfirmDialog, PromptDialog, InnerWindow, saveMdi } from './components/common.jsx';
 import { newDraft, openComposer, replyDraft, closeComposer, draftFromExisting } from './compose.js';
-import { MOD, modKey, debounce } from './util.js';
+import { MOD, modKey, debounce, isMac } from './util.js';
 import { VERSION } from './version.js';
 
 // ---------- CSS-variabler från tema och inställningar ----------
@@ -150,7 +150,7 @@ export function menus() {
       { label: 'Svara alla', icon: 'replyAll', kb: MOD + 'Shift+R', disabled: !one, action: () => replyDraft(one, 'all').then(openComposer) },
       { label: 'Vidarebefordra', icon: 'forward', kb: MOD + 'L', disabled: !one, action: () => replyDraft(one, 'forward').then(openComposer) },
       '-',
-      { label: 'Markera som läst', icon: 'read', kb: MOD + 'Q', disabled: !msgs.length, action: () => actions.setRead(msgs, true) },
+      { label: 'Markera som läst', icon: 'read', kb: isMac ? '' : MOD + 'Q', disabled: !msgs.length, action: () => actions.setRead(msgs, true) },
       { label: 'Markera som oläst', icon: 'unreadIc', kb: MOD + 'U', disabled: !msgs.length, action: () => actions.setRead(msgs, false) },
       { label: 'Flagga / ta bort flagga', icon: 'flag', kb: 'Insert', disabled: !msgs.length, action: () => actions.toggleFlag(msgs) },
       { label: 'Flytta till', icon: 'move', disabled: !msgs.length, sub: () => moveMenuItems(msgs) },
@@ -572,7 +572,8 @@ function useShortcuts() {
       if (mod && k === 'r' && one) { ev.preventDefault(); replyDraft(one, ev.shiftKey ? 'all' : 'reply').then(openComposer); return; }
       if (mod && k === 'l' && one) { ev.preventDefault(); replyDraft(one, 'forward').then(openComposer); return; }
       if (mod && k === 'p' && one) { ev.preventDefault(); printMessage(one); return; }
-      if (mod && k === 'q') { ev.preventDefault(); actions.setRead(msgs, true); return; }
+      // På Mac är Cmd-Q reserverat för att avsluta programmet (menyn sköter det)
+      if (mod && k === 'q' && !isMac) { ev.preventDefault(); actions.setRead(msgs, true); return; }
       if (mod && k === 'u') { ev.preventDefault(); actions.setRead(msgs, false); return; }
       if (mod) return;
       if (ev.key === 'Delete' || (ev.key === 'Backspace' && navigator.platform.includes('Mac'))) { ev.preventDefault(); actions.deleteSel(msgs, ev.shiftKey); return; }

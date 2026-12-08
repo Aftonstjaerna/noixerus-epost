@@ -108,6 +108,7 @@ Det enklaste sättet att få alla tre plattformarna är att lägga projektet i e
 - **0.5** (2026-12-05): blixtsnabb öppning av brev – egen snabb serveranslutning som aldrig väntar på synk/indexering, förhämtning av brevet man pekar på och grannbreven, brev hålls tolkade i minnet, inget omladdning när brevet markeras som läst.
 - **0.6** (2026-12-05): ny enkel skrivvy på mobilen (ikoner för bifoga/skicka, Kopia/Dold bakom en pil, formateringsrad bara när man skriver), inget hamnar längre bakom kamerahålet, statusraden kan döljas automatiskt när man skrollar (standard), alltid döljas eller alltid synas, valbart att använda ytan bakom kameran.
 - **0.7** (2026-12-05): Windows – rätt ikon i aktivitetsfältet och dockor (varje fönster bär sin ikon, sitt namn och startkommando), även för den portabla versionen.
+- **0.10.51** (2026-12-08): Cmd-Q avslutar nu programmet på Mac. Genvägen "Markera som läst" använder inte längre Cmd-Q på Mac.
 - **0.10.5** (2026-12-08): 120 nya högtidsteman i fem varianter vardera (jul, påsk, Halloween, Valborg, Alla hjärtans dag, skolstart, sommarlov m.fl.), tillagda i en egen grupp "Högtider och säsonger".
 - **0.10.4** (2026-12-08): Automatisk uppdatering. Vid start kontrolleras om en nyare version finns. Windows och Android kan uppdatera med ett klick. På Mac öppnas nedladdningen.
 - **0.10.3** (2026-12-07): På Mac används macOS egna trafikljus (stäng, minimera, zooma) i stället för temats egna knappar.

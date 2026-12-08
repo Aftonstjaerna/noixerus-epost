@@ -20,7 +20,7 @@ exports.default = async function (ctx) {
   vi.setStringValues({ lang: 1033, codepage: 1200 }, {
     FileDescription: 'Noixerus E-post', ProductName: 'Noixerus E-post', CompanyName: 'Noixerus',
     OriginalFilename: exeName, InternalName: 'Noixerus E-post', LegalCopyright: 'Noixerus',
-    FileVersion: '0.10.5', ProductVersion: '0.10.5',
+    FileVersion: '0.10.51', ProductVersion: '0.10.51',
   });
   vi.outputToResourceEntries(res.entries);
   res.outputResource(exe);

@@ -47,6 +47,34 @@ jobs:
           printf '{"version":"%s","url":"https://github.com/%s/releases/download/senaste/%s","sha256":"%s"}\n' "$V" "$GITHUB_REPOSITORY" "$N" "$SHA" > update-windows.json
           gh release upload senaste update-windows.json --clobber -R "$GITHUB_REPOSITORY"
 
+  # Linux (CachyOS och andra distributioner): AppImage som går att köra utan installation.
+  linux:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node build.mjs --prod
+      - run: npx electron-builder --linux AppImage --x64
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+      - name: Lägg till i releasen "senaste"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload senaste release/*.AppImage --clobber -R ${{ github.repository }}
+      - name: Versionsfil för automatisk uppdatering (Linux)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          F=$(ls release/*.AppImage | head -1)
+          N=$(basename "$F")
+          V=$(node -p "require('./package.json').version")
+          SHA=$(sha256sum "$F" | cut -d' ' -f1)
+          printf '{"version":"%s","url":"https://github.com/%s/releases/download/senaste/%s","sha256":"%s"}\n' "$V" "$GITHUB_REPOSITORY" "$N" "$SHA" > update-linux.json
+          gh release upload senaste update-linux.json --clobber -R "$GITHUB_REPOSITORY"
+
   # Mac-versionen byggs på Linux (GitHubs Mac-kö är ofta full) och ad hoc-signeras med rcodesign.
   mac:
     needs: release
@@ -142,4 +170,5 @@ jobs:
             --title "Noixerus E-post – senaste versionen" \
             --notes "Byggd $(date -u +'%Y-%m-%d %H:%M') UTC från version $(node -p "require('./package.json').version"). Filerna läggs till när respektive bygge är klart.
           Android: ladda ner Noixerus-E-post-Android.apk och öppna den på telefonen.
-          Windows: Noixerus-E-post-*-win-x64.exe (installation). Mac (Apple Silicon): Noixerus-E-post-*-Mac-AppleSilicon.zip."
+          Windows: Noixerus-E-post-*-win-x64.exe (installation). Mac (Apple Silicon): Noixerus-E-post-*-Mac-AppleSilicon.zip.
+          Linux (CachyOS m.fl.): Noixerus-E-post-*.AppImage (gör körbar med chmod +x och starta)."

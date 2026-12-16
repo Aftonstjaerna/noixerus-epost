@@ -7,7 +7,11 @@ const { spawn } = require('child_process');
 
 const BASE = 'https://github.com/Aftonstjaerna/noixerus-epost/releases/download/senaste/';
 
-function platformKey() { return process.platform === 'win32' ? 'windows' : 'mac'; }
+function platformKey() {
+  if (process.platform === 'win32') return 'windows';
+  if (process.platform === 'linux') return 'linux';
+  return 'mac';
+}
 
 function isNewer(remote, local) {
   const a = String(remote || '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -47,6 +51,16 @@ async function install(info) {
     await download(info.url, info.sha256, dest);
     spawn(dest, ['/S'], { detached: true, stdio: 'ignore' }).unref();
     setTimeout(() => app.quit(), 300);
+    return 'installerar';
+  }
+  if (process.platform === 'linux' && process.env.APPIMAGE) {
+    // AppImage: ersätt filen som kör programmet och starta om. Den gamla filen ligger kvar tills bytet är klart.
+    const target = process.env.APPIMAGE;
+    const tmp = target + '.uppdatering';
+    await download(info.url, info.sha256, tmp);
+    fs.chmodSync(tmp, 0o755);
+    fs.renameSync(tmp, target);
+    setTimeout(() => { app.relaunch(); app.exit(0); }, 300);
     return 'installerar';
   }
   shell.openExternal(info.url);

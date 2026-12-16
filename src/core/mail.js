@@ -286,6 +286,7 @@ class MailService extends Emitter {
               }
             }
           }
+          this.log(`[${acc.email}] ${path}: lokalt högsta uid ${maxUid}, serverns UIDNEXT ${info.uidNext}, nya ${fresh.length}`);
           // flaggor + borttagna för de cachade
           const updates = [];
           const removed = [];
@@ -912,6 +913,8 @@ class MailService extends Emitter {
         (this._fullDone ||= new Set()).add(acc.id);
         if (notify) this.notifyNew(acc, r.added);
       }
+      this._retry?.delete(acc.id);
+      this.emit('messages', acc.id, inbox ? inbox.path : null);
       const st = this.indexStatus.get(acc.id);
       if (!st || (!st.complete && st.phase !== 'rubriker' && st.phase !== 'text') || (st.complete && Date.now() - st.finished > 6 * 3600e3)) {
         setTimeout(() => this.indexAccount(acc), 3000);
@@ -921,6 +924,29 @@ class MailService extends Emitter {
       // Fel ska synas: markeringen i mappfältet och ett meddelande vid Hämta post
       this.setStatus(acc.id, { state: 'error', error: e.message, folder: null });
       this.emit('error', `${acc.email}: ${e.message}`);
+      if (!manual) this.scheduleRetry(acc, notify);
+    }
+  }
+
+  // Försök igen efter 1, 2, 3 och 5 minuter efter ett misslyckat automatiskt synk
+  scheduleRetry(acc, notify) {
+    this._retry ||= new Map();
+    const n = (this._retry.get(acc.id) || 0) + 1;
+    if (n > 4) return;
+    this._retry.set(acc.id, n);
+    const wait = [1, 2, 3, 5][n - 1] * 60e3;
+    setTimeout(() => this.fullSync(getAccount(acc.id) || acc, { notify }), wait);
+  }
+
+  // Vakthund: om ett konto inte synkats på länge (sömn, nätbyte, timer som pausats) görs en synk.
+  watchdog() {
+    for (const acc of getAccounts()) {
+      if (!acc.enabled || acc.type === 'pop3' || !acc.checkMinutes) continue;
+      const st = this.status.get(acc.id) || {};
+      if (st.state === 'sync') continue;
+      if (st.state === 'error' && (this._retry?.get(acc.id) || 0) >= 4) continue; // ge upp, användaren får felet i gränssnittet
+      const stale = Date.now() - (st.lastSync || 0) > Math.max(15, acc.checkMinutes * 3) * 60e3;
+      if (stale) { this.log(`[${acc.email}] vakthund: ingen lyckad synk på länge, synkar nu`); this.fullSync(getAccount(acc.id) || acc, { notify: true }); }
     }
   }
 
@@ -933,6 +959,8 @@ class MailService extends Emitter {
   startTimers() {
     for (const t of this.timers.values()) clearInterval(t);
     this.timers.clear();
+    if (this._watchdog) clearInterval(this._watchdog);
+    this._watchdog = setInterval(() => this.watchdog(), 60e3);
     for (const acc of getAccounts()) {
       if (!acc.enabled || !acc.checkMinutes) continue;
       this.timers.set(acc.id, setInterval(() => this.fullSync(getAccount(acc.id) || acc, { notify: true }), Math.max(1, acc.checkMinutes) * 60000));

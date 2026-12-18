@@ -45,15 +45,30 @@ function HtmlFrame({ html, allowRemote, cid }) {
   useEffect(() => {
     const f = ref.current;
     if (!f) return;
+    const before = f.contentDocument;
     f.srcdoc = buildDoc(html, { allowRemote, cid, s });
-    let ro;
-    const onLoad = () => {
-      const d = f.contentDocument;
-      if (!d) return;
+    let ro = null;
+    let poll = null;
+    const sizeTo = (d) => {
+      if (ro) return;
       const fit = () => { f.style.height = Math.max(60, d.documentElement.scrollHeight) + 'px'; };
       fit();
       ro = new ResizeObserver(fit);
       ro.observe(d.body);
+    };
+    // Anpassa höjden så snart brevet är tolkat, inte först när alla fjärrbilder laddats (kan ta flera sekunder)
+    poll = setInterval(() => {
+      const d = f.contentDocument;
+      if (d && d !== before && d.body && d.readyState !== 'loading' && /srcdoc/.test(d.location.href)) {
+        clearInterval(poll); poll = null; sizeTo(d);
+      }
+    }, 30);
+    setTimeout(() => { if (poll) { clearInterval(poll); poll = null; } }, 10000);
+    const onLoad = () => {
+      const d = f.contentDocument;
+      if (!d) return;
+      if (poll) { clearInterval(poll); poll = null; }
+      sizeTo(d);
       d.addEventListener('click', (e) => {
         const a = e.target.closest && e.target.closest('a[href]');
         if (!a) return;
@@ -71,7 +86,7 @@ function HtmlFrame({ html, allowRemote, cid }) {
       d.addEventListener('touchcancel', () => swipeBus.h && swipeBus.h.end(true), { passive: true });
     };
     f.addEventListener('load', onLoad);
-    return () => { f.removeEventListener('load', onLoad); ro && ro.disconnect(); };
+    return () => { f.removeEventListener('load', onLoad); if (poll) clearInterval(poll); ro && ro.disconnect(); };
   }, [html, allowRemote]);
   return <iframe ref={ref} sandbox="allow-same-origin allow-popups" title="Brevinnehåll" />;
 }

@@ -1,17 +1,16 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import DOMPurify from 'dompurify';
 import { Icon } from '../icons.jsx';
-import { app, bump, actions, errToast, toast, refreshList, openMenu, rowByKey, openInPane } from '../state.js';
-import { chromeScroll } from '../state.js';
+import { app, bump, useApp, actions, errToast, toast, openMenu, rowByKey, openInPane, chromeScroll } from '../state.js';
 import { getSettings, setSettings } from '../settings.js';
 import { mail } from '../../core/mail.js';
 import { store } from '../../core/store.js';
 import { platform } from '../../core/platform.js';
-import { getAccount } from '../../core/accounts.js';
-import { fmtFull, fmtSize, esc, colorFor } from '../util.js';
+import { getAccount, getAccounts } from '../../core/accounts.js';
+import { fmtFull, fmtSize, esc, colorFor, MOD } from '../util.js';
 import { Avatar } from './common.jsx';
 import { replyDraft, openComposer, mailtoDraft, draftFromExisting } from '../compose.js';
-import { moveMenuItems } from './list.jsx';
+import { moveMenuItems, saveEml, showSource, popOut } from './list.jsx';
 
 // Säker rendering av HTML-brev i en sandlåda utan skript
 function buildDoc(html, { allowRemote, cid, s }) {
@@ -29,7 +28,7 @@ function buildDoc(html, { allowRemote, cid, s }) {
   const csp = `default-src 'none'; img-src data: blob:${remote}; style-src 'unsafe-inline'${remote}; font-src data:${remote}; media-src 'none'; frame-src 'none'; script-src 'none'`;
   const font = s.fontMsg ? `font-family:${s.fontMsg};` : '';
   const size = s.sizeMsg ? `font-size:${s.sizeMsg}px;` : 'font-size:14px;';
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html,body{margin:0;padding:0;background:#fff;color:#111;${font}${size}line-height:1.45;word-wrap:break-word;overflow-wrap:anywhere}body{padding:2px}img{max-width:100%;height:auto}pre{white-space:pre-wrap}blockquote[type=cite]{margin:0 0 0 4px;padding-left:10px;border-left:3px solid #9ab}table{max-width:100%}</style></head><body>${clean}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html{overflow:hidden}html,body{margin:0;padding:0;height:auto!important;background:#fff;color:#111;${font}${size}line-height:1.45;word-wrap:break-word;overflow-wrap:anywhere}body{padding:2px}img{max-width:100%;height:auto}pre{white-space:pre-wrap}blockquote[type=cite]{margin:0 0 0 4px;padding-left:10px;border-left:3px solid #9ab}table{max-width:100%}</style></head><body>${clean}<i id="noix-end"></i></body></html>`;
 }
 
 function hasRemote(html) {
@@ -41,34 +40,28 @@ export const swipeBus = { h: null };
 
 function HtmlFrame({ html, allowRemote, cid }) {
   const ref = useRef();
-  const s = getSettings();
   useEffect(() => {
     const f = ref.current;
     if (!f) return;
-    const before = f.contentDocument;
-    f.srcdoc = buildDoc(html, { allowRemote, cid, s });
-    let ro = null;
-    let poll = null;
-    const sizeTo = (d) => {
-      if (ro) return;
-      const fit = () => { f.style.height = Math.max(60, d.documentElement.scrollHeight) + 'px'; };
+    let ro = null, timer = null, hooked = null, alive = true;
+    const hook = (d) => {
+      if (hooked === d) return;
+      hooked = d;
+      const fit = () => {
+        if (!alive || !d.body) return;
+        // Breda nyhetsbrev skalas ner så att de ryms, i stället för att man måste skrolla i sidled
+        d.body.style.zoom = 1;
+        const w = f.clientWidth, full = Math.max(d.body.scrollWidth, d.documentElement.scrollWidth);
+        const z = w && full > w + 2 ? Math.max(0.4, w / full) : 1;
+        if (z < 1) d.body.style.zoom = z;
+        const h = Math.max(40, Math.ceil(d.body.getBoundingClientRect().height));
+        if (f._h !== h) { f._h = h; f.style.height = h + 'px'; }
+      };
       fit();
-      ro = new ResizeObserver(fit);
-      ro.observe(d.body);
-    };
-    // Anpassa höjden så snart brevet är tolkat, inte först när alla fjärrbilder laddats (kan ta flera sekunder)
-    poll = setInterval(() => {
-      const d = f.contentDocument;
-      if (d && d !== before && d.body && d.readyState !== 'loading' && /srcdoc/.test(d.location.href)) {
-        clearInterval(poll); poll = null; sizeTo(d);
-      }
-    }, 30);
-    setTimeout(() => { if (poll) { clearInterval(poll); poll = null; } }, 10000);
-    const onLoad = () => {
-      const d = f.contentDocument;
-      if (!d) return;
-      if (poll) { clearInterval(poll); poll = null; }
-      sizeTo(d);
+      f.classList.add('shown');
+      let raf = 0;
+      ro = new ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; fit(); }); });
+      ro.observe(d.body); ro.observe(f);
       d.addEventListener('click', (e) => {
         const a = e.target.closest && e.target.closest('a[href]');
         if (!a) return;
@@ -79,16 +72,20 @@ function HtmlFrame({ html, allowRemote, cid }) {
         else if (href.startsWith('#')) { const t = d.getElementById(href.slice(1)) || d.getElementsByName(href.slice(1))[0]; t && t.scrollIntoView(); }
       });
       d.addEventListener('keydown', (e) => document.dispatchEvent(new KeyboardEvent('keydown', e)));
+      const o = { passive: true };
       const se = () => d.scrollingElement || d.documentElement;
-      d.addEventListener('touchstart', (e) => swipeBus.h && swipeBus.h.start(e.touches[0].screenX, e.touches[0].screenY, se()), { passive: true });
-      d.addEventListener('touchmove', (e) => swipeBus.h && swipeBus.h.move(e.touches[0].screenX, e.touches[0].screenY), { passive: true });
-      d.addEventListener('touchend', () => swipeBus.h && swipeBus.h.end(), { passive: true });
-      d.addEventListener('touchcancel', () => swipeBus.h && swipeBus.h.end(true), { passive: true });
+      d.addEventListener('touchstart', (e) => swipeBus.h && swipeBus.h.start(e.touches[0].screenX, e.touches[0].screenY, se()), o);
+      d.addEventListener('touchmove', (e) => swipeBus.h && swipeBus.h.move(e.touches[0].screenX, e.touches[0].screenY), o);
+      d.addEventListener('touchend', () => swipeBus.h && swipeBus.h.end(), o);
+      d.addEventListener('touchcancel', () => swipeBus.h && swipeBus.h.end(true), o);
     };
-    f.addEventListener('load', onLoad);
-    return () => { f.removeEventListener('load', onLoad); if (poll) clearInterval(poll); ro && ro.disconnect(); };
+    // Brevet visas så snart texten är tolkad. Bilderna fylls i efter hand.
+    const look = () => { const d = f.contentDocument; if (d && d.body && d.getElementById('noix-end')) hook(d); else timer = setTimeout(look, 16); };
+    f.srcdoc = buildDoc(html, { allowRemote, cid, s: getSettings() });
+    look();
+    return () => { alive = false; clearTimeout(timer); ro && ro.disconnect(); };
   }, [html, allowRemote]);
-  return <iframe ref={ref} sandbox="allow-same-origin allow-popups" title="Brevinnehåll" />;
+  return <iframe key={String(allowRemote)} ref={ref} sandbox="allow-same-origin allow-popups" title="Brevinnehåll" />;
 }
 
 function PlainBody({ text }) {
@@ -132,31 +129,34 @@ export function MessageBody({ m, parsed, compact }) {
   const allowRemote = s.remoteImages === 'always' || remoteOk || trusted;
   const html = parsed.html;
   const remote = html && !allowRemote && s.remoteImages !== 'never' && hasRemote(html);
-  const cid = {};
-  const atts = [];
-  for (const a of parsed.attachments || []) {
-    if (a.contentId && html && html.toLowerCase().includes('cid:' + a.contentId.replace(/^<|>$/g, '').toLowerCase())) {
-      cid[a.contentId.replace(/^<|>$/g, '').toLowerCase()] = URL.createObjectURL(new Blob([a.content], { type: a.mimeType }));
-    } else atts.push(a);
-  }
+  const { cid, atts } = useMemo(() => {
+    const cid = {}, atts = [];
+    const low = html ? html.toLowerCase() : '';
+    for (const a of parsed.attachments || []) {
+      const id = a.contentId && a.contentId.replace(/^<|>$/g, '').toLowerCase();
+      if (id && low.includes('cid:' + id)) cid[id] = URL.createObjectURL(new Blob([a.content], { type: a.mimeType }));
+      else atts.push(a);
+    }
+    return { cid, atts };
+  }, [parsed]);
+  useEffect(() => () => Object.values(cid).forEach((u) => URL.revokeObjectURL(u)), [cid]);
   const usePlain = plain || !html;
   return (
     <>
       {remote ? (
         <div class="banner">
-          <Icon name="image" size={16} /><span style={{ flex: 1 }}>Bilder från internet är blockerade för att skydda dig mot spårning.</span>
-          <button onClick={() => setRemoteOk(true)}>Visa bilder</button>
-          <button onClick={() => { setSettings({ trustedSenders: [...s.trustedSenders, (m.fromAddr || '').toLowerCase()] }); setRemoteOk(true); }}>Alltid från {m.fromAddr}</button>
+          <Icon name="image" size={16} /><span class="grow">Bilder är dolda så att avsändaren inte kan se att du öppnat brevet.</span>
+          <button class="go" onClick={() => setRemoteOk(true)}>Visa bilder</button>
+          <button onClick={() => { setSettings({ trustedSenders: [...s.trustedSenders, (m.fromAddr || '').toLowerCase()] }); setRemoteOk(true); }} title={m.fromAddr}>Alltid från avsändaren</button>
         </div>
       ) : null}
-      {m.unsubscribe && !compact ? null : null}
       <Attachments list={atts} />
       {showHeaders ? <pre class="logbox" style={{ margin: '10px 18px 0', height: 'auto', maxHeight: '240px' }}>{(parsed.headers || []).map((h) => h.originalKey + ': ' + h.value).join('\n')}</pre> : null}
       <div class="msg-body">
         {usePlain ? <PlainBody text={parsed.text || ''} /> : <HtmlFrame html={html} allowRemote={allowRemote} cid={cid} />}
       </div>
       {!compact ? (
-        <div style={{ padding: '0 18px 18px', display: 'flex', gap: '12px', fontSize: '.85em' }} class="muted">
+        <div class="msg-links">
           {html && parsed.text ? <a href="#" onClick={(e) => { e.preventDefault(); setPlain(!plain); }}>{plain ? 'Visa som HTML' : 'Visa som ren text'}</a> : null}
           <a href="#" onClick={(e) => { e.preventDefault(); setShowHeaders(!showHeaders); }}>{showHeaders ? 'Dölj rubriker' : 'Visa alla rubriker'}</a>
         </div>
@@ -165,62 +165,101 @@ export function MessageBody({ m, parsed, compact }) {
   );
 }
 
-function Header({ m, onClick, collapsed, parsed }) {
+function Header({ m, onClick, collapsed, parsed, inThread }) {
   const acc = getAccount(m.accountId);
-  const rc = (l) => (l || []).map((a) => a.name ? `${a.name} <${a.address}>` : a.address).join(', ');
+  const [all, setAll] = useState(false);
+  const mine = getAccounts().map((a) => a.email.toLowerCase());
+  const nm = (a) => (mine.includes((a.address || '').toLowerCase()) ? 'mig' : a.name || a.address);
+  const full = (l) => (l || []).map((a) => (a.name ? `${a.name} <${a.address}>` : a.address)).join(', ');
+  const bcc = (parsed && parsed.bcc) || [];
+  const short = [...(m.to || []), ...(m.cc || [])];
   return (
     <div class="msg-head" onClick={onClick}>
-      {!collapsed ? <div class="subj">{m.subject || '(inget ämne)'}</div> : null}
+      {!inThread ? <h1 class="subj">{m.subject || '(inget ämne)'}</h1> : null}
       <div class="who">
-        {getSettings().showAvatars ? <Avatar name={m.fromName} addr={m.fromAddr} size={collapsed ? 30 : 40} /> : null}
+        {getSettings().showAvatars ? <Avatar name={m.fromName} addr={m.fromAddr} size={collapsed ? 30 : 42} /> : null}
         <div class="meta">
-          <div><span class="nm">{m.fromName || m.fromAddr}</span> {m.fromName ? <span class="ad">&lt;{m.fromAddr}&gt;</span> : null}</div>
-          {collapsed ? <div class="snip">{m.snippet}</div> : (
-            <>
-              {m.to && m.to.length ? <div class="rc">Till: {rc(m.to)}</div> : null}
-              {m.cc && m.cc.length ? <div class="rc">Kopia: {rc(m.cc)}</div> : null}
-              {parsed && parsed.bcc && parsed.bcc.length ? <div class="rc">Dold kopia: {rc(parsed.bcc)}</div> : null}
-              {(m.labels && m.labels.length) || (acc && getSettings().showAccountColor) ? (
-                <div class="labels-row">
-                  {acc ? <span class="chip" style={{ background: (acc.color || colorFor(acc.email)) + '33' }}>{acc.name || acc.email}</span> : null}
-                  {(m.labels || []).map((l) => <span class="chip">{l}</span>)}
-                </div>
-              ) : null}
-            </>
+          <div class="fr"><span class="nm">{m.fromName || m.fromAddr}</span>{m.fromName && !collapsed ? <span class="ad">{m.fromAddr}</span> : null}</div>
+          {collapsed ? <div class="snip">{m.snippet}</div> : !all ? (
+            <button class="rc" title="Visa alla mottagare" onClick={(e) => { e.stopPropagation(); setAll(true); }}>till {short.slice(0, 3).map(nm).join(', ') || 'okänd'}{short.length > 3 ? ` och ${short.length - 3} till` : ''} <Icon name="chevronDown" size={12} /></button>
+          ) : (
+            <dl class="rcs" onClick={(e) => e.stopPropagation()}>
+              <dt>Från</dt><dd>{full([{ name: m.fromName, address: m.fromAddr }])}</dd>
+              <dt>Till</dt><dd>{full(m.to) || '–'}</dd>
+              {m.cc && m.cc.length ? <><dt>Kopia</dt><dd>{full(m.cc)}</dd></> : null}
+              {bcc.length ? <><dt>Dold kopia</dt><dd>{full(bcc)}</dd></> : null}
+              <dt>Datum</dt><dd>{fmtFull(m.date)}</dd>
+            </dl>
           )}
         </div>
-        <div class="dt">{fmtFull(m.date)}</div>
+        <div class="side">
+          <div class="dt">{fmtFull(m.date)}</div>
+          {!collapsed ? <div class="labels-row">{acc && getAccounts().length > 1 ? <span class="chip acc"><i style={{ background: acc.color || colorFor(acc.email) }} />{acc.name || acc.email}</span> : null}{(m.labels || []).map((l) => <span class="chip">{l}</span>)}</div> : null}
+        </div>
       </div>
     </div>
   );
 }
 
-export function MessageActions({ m, onClose }) {
-  const flagged = m.flags.includes('\\Flagged');
+const isDraft = (m) => { const f = mail.getFolders(m.accountId).find((x) => x.path === m.folder); return !!(f && f.role === 'drafts'); };
+const compose = (m, mode) => replyDraft(m, mode).then(openComposer);
+
+function moreMenu(m) {
   const read = m.flags.includes('\\Seen');
-  const f = mail.getFolders(m.accountId).find((x) => x.path === m.folder);
-  const isDraft = f && f.role === 'drafts';
+  return [
+    { label: read ? 'Markera som oläst' : 'Markera som läst', icon: read ? 'unreadIc' : 'read', action: () => actions.setRead([m], !read) },
+    app.mobile && { label: 'Flytta till', icon: 'move', sub: () => moveMenuItems([m]) },
+    app.mobile && { label: 'Arkivera', icon: 'archive', action: () => actions.archive([m]) },
+    { label: 'Skräppost', icon: 'junk', action: () => actions.junk([m]) },
+    '-',
+    { label: 'Skriv ut', icon: 'print', kb: MOD + 'P', action: () => printMessage(m) },
+    { label: 'Spara som .eml…', icon: 'save', action: () => saveEml(m) },
+    { label: 'Visa källkod', icon: 'code', action: () => showSource(m) },
+    platform.window && platform.window.openWindow && !app.mobile && { label: 'Öppna i nytt fönster', icon: 'window', action: () => popOut(m) },
+    m.unsubscribe && { label: 'Avsluta prenumeration', icon: 'close', action: () => { const u = (m.unsubscribe.match(/<(https?:[^>]+)>/) || m.unsubscribe.match(/<(mailto:[^>]+)>/) || [])[1]; if (!u) return; if (u.startsWith('mailto:')) openComposer(mailtoDraft(u)); else platform.openExternal(u); } },
+  ];
+}
+
+const Act = ({ icon, label, text, fn, on, cls = '' }) => <button class={cls + (on ? ' on' : '')} title={label} aria-label={label} onClick={fn}><Icon name={icon} size={app.mobile ? 22 : 17} />{text ? <span>{text}</span> : null}</button>;
+
+export function MessageActions({ m, onClose, pos }) {
+  useApp('list');
+  const flagged = m.flags.includes('\\Flagged');
+  const draft = isDraft(m);
+  if (app.mobile) return (
+    <div class="msg-actions">
+      <Act icon="back" label="Tillbaka" fn={onClose} />
+      <span class="grow pos">{pos}</span>
+      <Act icon="archive" label="Arkivera" fn={() => actions.archive([m])} />
+      <Act icon="trash" label="Ta bort" fn={() => actions.deleteSel([m])} />
+      <Act icon={flagged ? 'starFill' : 'star'} label="Stjärnmärk" on={flagged} fn={() => actions.toggleFlag([m])} />
+      <Act icon="more" label="Mer" fn={(e) => openMenu(e, moreMenu(m))} />
+    </div>
+  );
   return (
     <div class="msg-actions">
-      {app.mobile ? <button onClick={onClose}><Icon name="back" /></button> : null}
-      {isDraft ? <button onClick={() => draftFromExisting(m).then(openComposer).catch(errToast)}><Icon name="compose" size={16} /><span>Redigera</span></button> : null}
-      <button onClick={() => replyDraft(m, 'reply').then(openComposer)} title="Svara"><Icon name="reply" size={16} /><span>Svara</span></button>
-      <button onClick={() => replyDraft(m, 'all').then(openComposer)} title="Svara alla"><Icon name="replyAll" size={16} /><span>Svara alla</span></button>
-      <button onClick={() => replyDraft(m, 'forward').then(openComposer)} title="Vidarebefordra"><Icon name="forward" size={16} /><span>Vidarebefordra</span></button>
-      <span style={{ flex: 1 }} />
-      <button onClick={() => actions.archive([m])} title="Arkivera"><Icon name="archive" size={16} /></button>
-      <button onClick={(e) => openMenu(e, moveMenuItems([m]))} title="Flytta"><Icon name="move" size={16} /></button>
-      <button class={flagged ? 'on' : ''} onClick={() => actions.toggleFlag([m]).then(bump)} title="Flagga"><Icon name={flagged ? 'flagFill' : 'flag'} size={16} /></button>
-      <button onClick={() => actions.setRead([m], !read)} title={read ? 'Markera som oläst' : 'Markera som läst'}><Icon name={read ? 'unreadIc' : 'read'} size={16} /></button>
-      <button onClick={() => actions.deleteSel([m])} title="Ta bort"><Icon name="trash" size={16} /></button>
-      <button onClick={(e) => openMenu(e, [
-        { label: 'Skräppost', icon: 'junk', action: () => actions.junk([m]) },
-        { label: 'Skriv ut', icon: 'print', kb: 'Ctrl+P', action: () => printMessage(m) },
-        { label: 'Spara som .eml…', icon: 'save', action: async () => { const { raw } = await mail.openMessage(m); platform.saveFile((m.subject || 'brev').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80) + '.eml', raw, 'message/rfc822'); } },
-        { label: 'Visa källkod', icon: 'code', action: async () => { const { raw } = await mail.openMessage(m); app.dialog = { type: 'source', raw }; bump(); } },
-        platform.window && platform.window.openWindow && !app.mobile && { label: 'Öppna i nytt fönster', icon: 'window', action: () => platform.window.openWindow({ message: m.key }, { width: 900, height: 700 }) },
-        m.unsubscribe && { label: 'Avsluta prenumeration', icon: 'close', action: () => { const u = (m.unsubscribe.match(/<(https?:[^>]+)>/) || m.unsubscribe.match(/<(mailto:[^>]+)>/) || [])[1]; if (!u) return; if (u.startsWith('mailto:')) openComposer(mailtoDraft(u)); else platform.openExternal(u); } },
-      ])} title="Mer"><Icon name="more" size={16} /></button>
+      {draft ? <Act cls="pri" icon="compose" label="Redigera utkastet" text="Redigera" fn={() => draftFromExisting(m).then(openComposer).catch(errToast)} /> : null}
+      <Act cls={draft ? '' : 'pri'} icon="reply" label={`Svara (${MOD}R)`} text="Svara" fn={() => compose(m, 'reply')} />
+      <Act icon="replyAll" label={`Svara alla (${MOD}Shift+R)`} text="Svara alla" fn={() => compose(m, 'all')} />
+      <Act icon="forward" label={`Vidarebefordra (${MOD}L)`} text="Vidarebefordra" fn={() => compose(m, 'forward')} />
+      <span class="grow" />
+      <Act icon="archive" label="Arkivera (A)" fn={() => actions.archive([m])} />
+      <Act icon="trash" label="Ta bort (Delete)" fn={() => actions.deleteSel([m])} />
+      <Act icon="move" label="Flytta till mapp" fn={(e) => openMenu(e, moveMenuItems([m]))} />
+      <Act icon={flagged ? 'flagFill' : 'flag'} label={flagged ? 'Ta bort flagga (S)' : 'Flagga (S)'} on={flagged} fn={() => actions.toggleFlag([m])} />
+      <Act icon="more" label="Mer" fn={(e) => openMenu(e, moreMenu(m))} />
+    </div>
+  );
+}
+
+// Mobilens svarsknappar längst ner, inom räckhåll för tummen
+function ReplyBar({ m }) {
+  if (isDraft(m)) return <div class="replybar"><button class="pri" onClick={() => draftFromExisting(m).then(openComposer).catch(errToast)}><Icon name="compose" size={20} />Redigera utkastet</button></div>;
+  return (
+    <div class="replybar">
+      <button class="pri" onClick={() => compose(m, 'reply')}><Icon name="reply" size={20} />Svara</button>
+      <button onClick={() => compose(m, 'all')}><Icon name="replyAll" size={20} />Svara alla</button>
+      <button aria-label="Vidarebefordra" onClick={() => compose(m, 'forward')}><Icon name="forward" size={20} /></button>
     </div>
   );
 }
@@ -298,7 +337,7 @@ function useSwipeNav(paneRef, messageKey, enabled) {
       },
     };
     swipeBus.h = h;
-    const ts = (e) => { if (e.target.closest('.msg-actions, input, textarea, [contenteditable]')) return; h.start(e.touches[0].screenX, e.touches[0].screenY, null); };
+    const ts = (e) => { if (e.target.closest('.msg-actions, .replybar, input, textarea, [contenteditable]')) return; h.start(e.touches[0].screenX, e.touches[0].screenY, null); };
     const tm = (e) => h.move(e.touches[0].screenX, e.touches[0].screenY);
     const te = () => h.end();
     const tc = () => h.end(true);
@@ -314,95 +353,86 @@ function useSwipeNav(paneRef, messageKey, enabled) {
   });
 }
 
-export function MessageView({ messageKey, onClose, standalone, swipe, enter }) {
+export function MessageView({ messageKey, onClose, swipe }) {
+  useApp('read');
   const paneRef = useRef();
   const row = rowByKey(messageKey);
   const thread = row && row._thread ? [...row._thread].sort((a, b) => a.date - b.date) : null;
-  const [expanded, setExpanded] = useState({});
-  // Synkront från minnescachen: redan förhämtade brev visas i samma bildruta, utan laddningsskelett
+  const isOpen = (x, list) => x.key === messageKey || !x.flags.includes('\\Seen') || x === list[list.length - 1];
+  // Redan hämtade brev visas i samma bildruta, utan laddningsskelett
   const fromCache = () => {
-    const m = row;
-    if (!m) return null;
-    const list = thread || [m];
+    if (!row) return null;
+    const list = thread || [row];
     const out = [];
     for (const x of list) {
-      const exp = x.key === messageKey || !x.flags.includes('\\Seen') || x === list[list.length - 1];
       let parsed = null;
-      if (exp || !thread) { const c = mail.cachedMessage(x.key); if (!c) return null; parsed = c.parsed; }
+      if (!thread || isOpen(x, list)) { const c = mail.cachedMessage(x.key); if (!c) return null; parsed = c.parsed; }
       out.push({ m: x, parsed });
     }
-    return { items: out, m, key: messageKey };
+    return { items: out, m: row, key: messageKey };
   };
+  const [toggled, setToggled] = useState({});
   const [state0, setState] = useState(() => fromCache() || { loading: true, key: messageKey });
-  // Byte av brev: använd cachen direkt i renderingen i stället för att vänta på effekten
-  let state = state0;
-  if (state0.key !== messageKey) state = fromCache() || { loading: true, key: messageKey };
+  const state = state0.key === messageKey ? state0 : fromCache() || { loading: true, key: messageKey };
 
   useEffect(() => {
     let alive = true;
+    setToggled({});
     const hit = fromCache();
     if (hit) setState(hit);
     else {
       setState({ loading: true, key: messageKey });
       (async () => {
         try {
-          const m = row ? row : await store.getMessage(messageKey);
+          const m = row || await store.getMessage(messageKey);
           if (!m) throw new Error('Brevet finns inte längre.');
           const list = thread || [m];
-          const out = await Promise.all(list.map(async (x) => {
-            const exp = x.key === messageKey || !x.flags.includes('\\Seen') || x === list[list.length - 1];
-            return { m: x, parsed: exp || !thread ? (await mail.openMessage(x)).parsed : null };
-          }));
-          if (alive) setState({ items: out, m, key: messageKey });
-        } catch (e) { if (alive) setState({ error: e.message, key: messageKey }); }
+          const items = await Promise.all(list.map(async (x) => ({ m: x, parsed: !thread || isOpen(x, list) ? (await mail.openMessage(x)).parsed : null })));
+          if (alive) setState({ items, m, key: messageKey });
+        } catch (e) { if (alive) setState({ error: e.message, m: row, key: messageKey }); }
       })();
     }
-    // förhämta grannarna så att svep/pil till nästa brev blir direkt
-    const near = [];
-    for (const d of [1, -1, 2, -2, 3]) { const n = neighbor(messageKey, d); if (n) near.push(...(n._thread || [n])); }
-    const t = setTimeout(() => mail.prefetch(near), 30);
+    const near = [1, -1, 2].map((d) => neighbor(messageKey, d)).filter(Boolean);
+    const t = setTimeout(() => mail.prefetch(near), 120);
     return () => { alive = false; clearTimeout(t); };
   }, [messageKey, row && row._thread && row._thread.length]);
 
-  useSwipeNav(paneRef, messageKey, swipe && !state.loading);
-  const cls = 'pane readpane grow' + (enter ? ' enter' : '');
-  if (state.loading) return (
-    <div class={cls} ref={paneRef}>
-      <div class="skel"><i class="h" /><div class="row"><i class="circ" /><div style={{ flex: 1 }}><i class="s" /><i class="m" /></div></div><i /><i class="m" /><i /><i class="s" /><i class="m" /></div>
+  useSwipeNav(paneRef, messageKey, swipe);
+  const idx = swipe ? app.rows.findIndex((x) => x.key === messageKey) : -1;
+  const main = state.items ? state.items[state.items.length - 1].m : row;
+  let body;
+  if (state.error) body = <div class="empty"><Icon name="info" size={40} /><div>{state.error}</div>{onClose ? <button class="btn" onClick={onClose}>Tillbaka</button> : null}</div>;
+  else if (state.loading) body = (
+    <div class="msg-scroll">
+      {row ? <Header m={row} /> : null}
+      <div class="skel"><i class="m" /><i /><i class="m" /><i class="s" /></div>
     </div>
   );
-  if (state.error) return <div class={cls} ref={paneRef}><div class="empty"><div class="big">⚠</div>{state.error}</div></div>;
-  const main = state.items[state.items.length - 1].m;
-  const m = state.m;
-  const idx = app.rows.findIndex((x) => x.key === messageKey);
+  else body = (
+    <div class="msg-scroll" key={messageKey} onScroll={(ev) => chromeScroll(ev.currentTarget)}>
+      {state.items.length === 1 ? <><Header m={state.items[0].m} parsed={state.items[0].parsed} /><MessageBody m={state.items[0].m} parsed={state.items[0].parsed} /></> : (
+        <>
+          <div class="msg-head thread"><h1 class="subj">{state.m.subject || '(inget ämne)'}</h1><div class="muted">{state.items.length} brev i konversationen</div></div>
+          {state.items.map((it) => {
+            const open = it.parsed && toggled[it.m.key] !== false;
+            return (
+              <div class={'thread-item' + (open ? '' : ' collapsed')} key={it.m.key}>
+                <Header m={it.m} inThread collapsed={!open} parsed={it.parsed} onClick={async () => {
+                  if (!it.parsed) { try { it.parsed = (await mail.openMessage(it.m)).parsed; } catch (e) { return errToast(e); } setToggled((t) => ({ ...t, [it.m.key]: true })); } else setToggled((t) => ({ ...t, [it.m.key]: !open }));
+                }} />
+                {open ? <MessageBody m={it.m} parsed={it.parsed} compact /> : null}
+              </div>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
   return (
-    <div class={cls} ref={paneRef}>
-      {swipe && idx >= 0 ? <div class="mpos">{idx + 1} av {app.rows.length}</div> : null}
-      <MessageActions m={thread ? main : m} onClose={onClose} />
-      <div class="msg-scroll" onScroll={(ev) => chromeScroll(ev.currentTarget)}><div class="msg-anim" key={messageKey}>
-        {state.items.length === 1 ? (
-          <>
-            <Header m={state.items[0].m} parsed={state.items[0].parsed} />
-            <MessageBody m={state.items[0].m} parsed={state.items[0].parsed} />
-          </>
-        ) : (
-          <>
-            <div class="msg-head" style={{ borderBottom: 0, paddingBottom: 0 }}><div class="subj">{m.subject}</div><div class="muted" style={{ marginBottom: '8px' }}>{state.items.length} brev i konversationen</div></div>
-            {state.items.map((it, i) => {
-              const open = it.parsed && expanded[it.m.key] !== false;
-              return (
-                <div class={'thread-item' + (open ? '' : ' collapsed')}>
-                  <Header m={it.m} collapsed={!open} parsed={it.parsed} onClick={async () => {
-                    if (!it.parsed) { it.parsed = (await mail.openMessage(it.m)).parsed; setExpanded({ ...expanded, [it.m.key]: true }); }
-                    else setExpanded({ ...expanded, [it.m.key]: !open });
-                  }} />
-                  {open ? <MessageBody m={it.m} parsed={it.parsed} compact /> : null}
-                </div>
-              );
-            })}
-          </>
-        )}
-      </div></div>
+    <div class="pane readpane grow" ref={paneRef}>
+      {main ? <MessageActions m={main} onClose={onClose} pos={idx >= 0 ? `${idx + 1} av ${app.rows.length}` : ''} /> : null}
+      {body}
+      {app.mobile && main ? <ReplyBar m={main} /> : null}
     </div>
   );
 }

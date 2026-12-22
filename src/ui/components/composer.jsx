@@ -266,7 +266,7 @@ export function Composer({ draft, onDone, standalone }) {
   if (app.mobile) {
     const title = d.forwarded ? 'Vidarebefordra' : d.inReplyTo ? 'Svara' : 'Nytt brev';
     return (
-      <div class="composer mcomposer">
+      <div class="composer mcomposer" onKeyDown={onKey}>
         <div class="mc-top">
           <button class="mc-ic" onClick={() => close()} title="Tillbaka"><Icon name="back" size={22} /></button>
           <div class="mc-title">{title}</div>

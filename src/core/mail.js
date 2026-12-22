@@ -1,5 +1,6 @@
 // Postmotorn: håller anslutningar, synkar mappar och brev, skickar, flyttar, tar bort.
-import { ImapClient, tstr, structureHasAttachment, searchArg } from './imap.js';
+import { ImapClient, structureHasAttachment, searchArg, seqSet } from './imap.js';
+import { Lane, PRIO } from './lane.js';
 import { SmtpClient } from './smtp.js';
 import { Pop3Client } from './pop3.js';
 import { store, msgKey, boxKey } from './store.js';
@@ -48,7 +49,22 @@ export const POP_FOLDERS = [
   { path: 'Papperskorg', name: 'Papperskorg', role: 'trash' },
 ];
 
-const FAST = '#snabb';
+const FAST = '#snabb';  // egen anslutning för det användaren gör (öppna, flagga, flytta)
+const PUSH = '#push';   // egen anslutning som väntar på nya brev
+
+const cleanLabels = (l) => l.filter((x) => !/^\\(Inbox|Sent|Draft|Important|Starred)$/i.test(x));
+const sameSet = (a, b) => a.length === b.length && a.every((x) => x === '\\Recent' || b.includes(x));
+const broken = (m) => !m.subject && !m.fromAddr && !m.fromName && !m.msgId && !m.fixed;
+// Delar upp brev i portioner efter antal och storlek
+function* portions(list, count, bytes, cap = Infinity) {
+  let part = [], n = 0;
+  for (const m of list) {
+    const size = Math.min(cap, m.size || 0);
+    if (part.length && (part.length >= count || n + size > bytes)) { yield part; part = []; n = 0; }
+    part.push(m); n += size;
+  }
+  if (part.length) yield part;
+}
 
 class MailService extends Emitter {
   constructor() {
@@ -57,7 +73,14 @@ class MailService extends Emitter {
     this.folders = new Map(); // accId -> [folder]
     this.status = new Map(); // accId -> {state, error, lastSync}
     this.timers = new Map();
-    this.locks = new Map();
+    this.lanes = new Map();
+    this.waiting = new Map();  // begärda synkar som inte startat
+    this.fullAt = new Map();
+    this.bodyRun = new Set();
+    this.listed = new Set();
+    this.watchers = new Map();
+    this.leaving = new Set();  // brev som håller på att flyttas; en samtidig synk får inte ta tillbaka dem
+    this._retry = new Map();
     this.logs = [];
     this.indexStatus = new Map(); // accId -> {phase, headers, texts, total, complete}
     this.indexing = new Set();
@@ -77,12 +100,12 @@ class MailService extends Emitter {
   bodyCache = new Map();
   inflight = new Map();
 
-  async lock(id, fn) {
-    const prev = this.locks.get(id) || Promise.resolve();
-    const p = prev.then(fn, fn);
-    this.locks.set(id, p.catch(() => {}));
-    return p;
+  lane(id) {
+    let l = this.lanes.get(id);
+    if (!l) this.lanes.set(id, (l = new Lane()));
+    return l;
   }
+  lock(id, fn, prio) { return this.lane(id).run(fn, prio); }
 
   async credentials(acc, forSmtp = false) {
     const s = getSecret(acc.id);
@@ -119,7 +142,8 @@ class MailService extends Emitter {
   }
 
   async disconnect(id) {
-    for (const k of [id, id + FAST]) {
+    this.watchers.delete(id);
+    for (const k of [id, id + FAST, id + PUSH]) {
       const p = this.clients.get(k);
       this.clients.delete(k);
       if (p) try { (await p).logout(); } catch (e) {}
@@ -205,7 +229,6 @@ class MailService extends Emitter {
     this.emit('folders', acc.id);
   }
 
-  // ---------- Synk av brev ----------
   async recordFromFetch(acc, folder, f, uidValidity) {
     let h = {};
     if (f.header) {
@@ -239,7 +262,7 @@ class MailService extends Emitter {
       ccStr: cc.map((a) => (a.name ? a.name + ' ' : '') + (a.address || '')).join(', '),
       date: isNaN(date) ? Date.now() : date,
       flags: f.flags || [],
-      labels: (f.labels || []).filter((l) => !/^\\(Inbox|Sent|Draft|Important|Starred)$/i.test(l)),
+      labels: cleanLabels(f.labels || []),
       gmLabels: f.labels || [],
       thrid: f.thrid || null,
       size: f.size || 0,
@@ -260,126 +283,207 @@ class MailService extends Emitter {
     return `UID FLAGS RFC822.SIZE INTERNALDATE BODYSTRUCTURE BODY.PEEK[HEADER.FIELDS (${HEADER_FIELDS})]` + (isGmail(acc) ? ' X-GM-LABELS X-GM-THRID' : '');
   }
 
-  async syncBox(acc, path, opts = {}) {
-    if (acc.type === 'pop3') return path === 'INBOX' ? this.syncPop(acc) : null;
-    return this.lock(acc.id, async () => {
-      this.setStatus(acc.id, { state: 'sync', folder: path });
-      try {
-        const res = await this.withImap(acc, async (c) => {
-          const info = await c.select(path);
-          let cached = await store.getBox(acc.id, path);
-          if (cached.length && cached[0].uidValidity !== info.uidValidity) {
-            await store.clearBox(acc.id, path);
-            cached = [];
-          }
-          const known = new Map(cached.map((m) => [m.uid, m]));
-          const maxUid = cached.reduce((n, m) => Math.max(n, m.uid), 0);
-          const limit = opts.count || acc.syncCount || 500;
-          let fresh = [];
-          if (info.exists > 0) {
-            if (!cached.length) {
-              const from = Math.max(1, info.exists - limit + 1);
-              fresh = await c.fetch(`${from}:*`, this.fetchItems(acc), false);
-            } else {
-              if (!info.uidNext || info.uidNext > maxUid + 1) {
-                fresh = (await c.fetch(`${maxUid + 1}:*`, this.fetchItems(acc))).filter((f) => f.uid > maxUid);
-              }
-            }
-          }
-          this.log(`[${acc.email}] ${path}: lokalt högsta uid ${maxUid}, serverns UIDNEXT ${info.uidNext}, nya ${fresh.length}`);
-          // flaggor + borttagna för de cachade
-          const updates = [];
-          const removed = [];
-          if (cached.length) {
-            // vid vanlig koll räcker de 1500 senaste; vid fullständig synk (opts.full) kontrolleras allt
-            const sortedUids = cached.map((m) => m.uid).sort((a, b) => b - a);
-            // Gmail är snällt: bara de 300 senaste kontrolleras, och ingen full genomgång
-            const gm = isGmail(acc);
-            const minUid = opts.full && !gm ? sortedUids[sortedUids.length - 1] : sortedUids[Math.min(sortedUids.length, gm ? 300 : 1500) - 1];
-            const fl = info.exists ? await c.fetch(`${minUid}:${maxUid}`, 'UID FLAGS' + (isGmail(acc) ? ' X-GM-LABELS' : '')) : [];
-            const seen = new Set();
-            for (const f of fl) {
-              seen.add(f.uid);
-              const m = known.get(f.uid);
-              if (!m) continue;
-              const nf = f.flags || [];
-              const nl = f.labels ? f.labels.filter((l) => !/^\\(Inbox|Sent|Draft|Important|Starred)$/i.test(l)) : m.labels;
-              if (nf.join() !== m.flags.join() || (f.labels && nl.join() !== (m.labels || []).join())) {
-                updates.push({ ...m, flags: nf, labels: nl, gmLabels: f.labels || m.gmLabels });
-              }
-            }
-            for (const m of cached) if (m.uid >= minUid && !seen.has(m.uid)) removed.push(m.key);
-          }
-          const records = [];
-          for (const f of fresh) if (f.uid && !known.has(f.uid)) records.push(await this.recordFromFetch(acc, path, f, info.uidValidity));
-          await store.putMessages([...records, ...updates]);
-          await store.deleteMessages(removed);
-          // räkna olästa
-          const fobj = this.getFolders(acc.id).find((x) => x.path === path);
-          if (fobj) {
-            const all = await store.getBox(acc.id, path);
-            fobj.total = info.exists;
-            fobj.unseen = all.filter((m) => !m.flags.includes('\\Seen')).length;
-            fobj.lastSync = Date.now();
-            await store.putFolders([fobj]);
-          }
-          return { added: records, changed: updates.length + removed.length };
-        });
-        this.setStatus(acc.id, { state: 'ok', error: null, lastSync: Date.now(), folder: null });
-        if (res.added.length || res.changed) this.emit('messages', acc.id, path);
-        if (res.added.length) store.addContacts(res.added.map((m) => ({ name: m.fromName, address: m.fromAddr }))).catch(() => {});
-        // hämta texter i bakgrunden
-        if (opts.bodies !== false) this.fetchBodies(acc, path).catch((e) => this.log('Kropp: ' + e.message));
-        return res;
-      } catch (e) {
-        this.setStatus(acc.id, { state: 'error', error: e.message, folder: null });
-        throw e;
-      }
-    });
+  // ---------- Synk av brev ----------
+  // Flera begäran om samma mapp slås ihop till en
+  syncBox(acc, path, opts = {}) {
+    if (acc.type === 'pop3') return path === 'INBOX' ? this.syncPop(acc, opts) : Promise.resolve(null);
+    const k = acc.id + '\n' + path;
+    const w = this.waiting.get(k);
+    if (w) {
+      w.opts = { ...w.opts, ...opts, notify: w.opts.notify || opts.notify, full: w.opts.full || opts.full };
+      if (opts.prio > w.job.prio) w.job.prio = opts.prio;
+      return w.job.promise;
+    }
+    const entry = { opts };
+    this.waiting.set(k, entry);
+    entry.job = this.lane(acc.id).add(() => { this.waiting.delete(k); return this._syncBox(acc, path, entry.opts); }, opts.prio || PRIO.sync);
+    return entry.job.promise;
   }
 
-  // Hämtar hela brev för de senaste (för förhandsvisning och fritextsökning)
-  async fetchBodies(acc, path) {
-    const all = (await store.getBox(acc.id, path)).sort((a, b) => b.date - a.date);
-    const maxSize = (globalThis.__noixSettings && globalThis.__noixSettings.maxBodyKB || 600) * 1024;
+  async _syncBox(acc, path, opts) {
     const gm = isGmail(acc);
-    const todo = all.filter((m) => !m.bodyState && m.size < maxSize).slice(0, gm ? 30 : (acc.bodyCount || 150));
-    const step = gm ? 5 : 15;
-    for (let i = 0; i < todo.length; i += step) {
-      if (gm && i > 0) await new Promise((r) => setTimeout(r, 3000));
-      const batch = todo.slice(i, i + step);
-      const got = await this.lock(acc.id, () => this.withImap(acc, async (c) => {
-        await c.select(path);
-        return c.fetch(batch.map((m) => m.uid).join(','), 'UID BODY.PEEK[]');
-      }));
-      const upd = [];
-      for (const f of got) {
-        const m = batch.find((x) => x.uid === f.uid);
-        if (!m || !f.source) continue;
-        await store.putBody(m.key, f.source);
-        upd.push(await this.enrich(m, f.source));
-      }
-      await store.putMessages(upd);
-      if (upd.length) this.emit('bodies', acc.id, path);
+    this.setStatus(acc.id, { state: 'sync', folder: path });
+    try {
+      const res = await this.withImap(acc, async (c) => {
+        const info = await c.select(path, false, true);
+        const fobj = this.getFolders(acc.id).find((x) => x.path === path);
+        let top = await store.getBoxTop(acc.id, path, gm ? 200 : 400);
+        if (top.length && info.uidValidity && top[0].uidValidity !== info.uidValidity) { await store.clearBox(acc.id, path); top = []; }
+        const first = !top.length;
+        const maxUid = first ? 0 : top[0].uid;
+        const added = [];
+        const take = async (list) => {
+          const recs = [];
+          for (const f of list) if (f.uid > maxUid && f.header && !this.leaving.has(msgKey(acc.id, path, f.uid))) recs.push(await this.recordFromFetch(acc, path, f, info.uidValidity));
+          await store.putMessages(recs);
+          added.push(...recs);
+        };
+
+        // 1. nya brev
+        if (info.exists && first) {
+          const from = Math.max(1, info.exists - (opts.count || acc.syncCount || 500) + 1);
+          await take(await c.fetch(`${from}:*`, this.fetchItems(acc), false));
+        } else if (info.exists && (!info.uidNext || info.uidNext > maxUid + 1)) {
+          if (info.uidNext && info.uidNext - maxUid > 500) {
+            // Länge sedan sist: hämta i ordning, äldst först, så att ett avbrott inte lämnar luckor
+            const uids = (await c.search([`UID ${maxUid + 1}:*`])).filter((u) => u > maxUid).sort((a, b) => a - b);
+            for (let i = 0; i < uids.length; i += 250) await take(await c.fetch(seqSet(uids.slice(i, i + 250)), this.fetchItems(acc)));
+          } else await take(await c.fetch(`${maxUid + 1}:*`, this.fetchItems(acc)));
+        }
+
+        // 2. ändrade flaggor och borttagna bland de senaste
+        const patches = [], removed = [];
+        let delta = added.filter((m) => !m.flags.includes('\\Seen')).length;
+        if (top.length) {
+          const min = top[top.length - 1].uid;
+          const got = new Map((await c.fetch(`${min}:${maxUid}`, 'UID FLAGS' + (gm ? ' X-GM-LABELS' : ''))).map((f) => [f.uid, f]));
+          if (got.size || !info.exists) for (const m of top) {
+            const f = got.get(m.uid);
+            const wasNew = !m.flags.includes('\\Seen');
+            if (!f) { removed.push(m.key); if (wasNew) delta--; continue; }
+            const flags = f.flags || [];
+            const labels = f.labels ? cleanLabels(f.labels) : null;
+            if (sameSet(flags, m.flags) && (!labels || sameSet(labels, m.labels || []))) continue;
+            patches.push({ key: m.key, patch: labels ? { flags, labels, gmLabels: f.labels } : { flags } });
+            delta += (flags.includes('\\Seen') ? 0 : 1) - (wasNew ? 1 : 0);
+          }
+        }
+
+        // 3. hela mappen då och då: tre billiga sökningar i stället för att läsa alla brev
+        const fk = acc.id + '\n' + path;
+        let unseen = null;
+        if (opts.full || Date.now() - (this.fullAt.get(fk) || 0) > 30 * 60e3) {
+          this.fullAt.set(fk, Date.now());
+          const server = info.exists ? await c.search(['ALL']) : [];
+          if (server.length || !info.exists) {
+            const onServer = new Set(server);
+            const gone = new Set(removed);
+            const local = new Set();
+            let minLocal = Infinity;
+            for (const u of await store.boxUids(acc.id, path)) {
+              local.add(u); if (u < minLocal) minLocal = u;
+              if (!onServer.has(u)) gone.add(msgKey(acc.id, path, u));
+            }
+            removed.length = 0; removed.push(...gone);
+            const holes = server.filter((u) => u > minLocal && !local.has(u) && !this.leaving.has(msgKey(acc.id, path, u))).slice(-2000);
+            for (let i = 0; i < holes.length; i += 250) {
+              const recs = [];
+              for (const f of await c.fetch(seqSet(holes.slice(i, i + 250)), this.fetchItems(acc))) if (f.header) recs.push(await this.recordFromFetch(acc, path, f, info.uidValidity));
+              await store.putMessages(recs);
+              if (recs.length) patches.touched = true;
+            }
+            const newU = new Set(info.exists ? await c.search(['UNSEEN']) : []);
+            const newF = new Set(info.exists ? await c.search(['FLAGGED']) : []);
+            unseen = newU.size;
+            const oldU = new Set(), oldF = new Set();
+            for (const x of await store.boxMarks(acc.id, path)) { if (x.u) oldU.add(x.uid); if (x.f) oldF.add(x.uid); }
+            const fix = (uid, flag, on) => { if (local.has(uid) && onServer.has(uid)) patches.push({ key: msgKey(acc.id, path, uid), patch: (m) => ({ flags: on ? [...new Set([...m.flags, flag])] : m.flags.filter((x) => x !== flag) }) }); };
+            for (const u of oldU) if (!newU.has(u)) fix(u, '\\Seen', true);
+            for (const u of newU) if (!oldU.has(u)) fix(u, '\\Seen', false);
+            for (const u of oldF) if (!newF.has(u)) fix(u, '\\Flagged', false);
+            for (const u of newF) if (!oldF.has(u)) fix(u, '\\Flagged', true);
+          }
+        }
+
+        const changed = await store.patchMessages(patches);
+        await store.deleteMessages(removed);
+        const fixed = await this.repair(acc, c, path, top.filter((m) => broken(m) && !removed.includes(m.key)), info.uidValidity);
+        if (fobj) {
+          fobj.total = info.exists;
+          fobj.unseen = unseen != null ? unseen : Math.max(0, (first ? 0 : fobj.unseen || 0) + delta);
+          fobj.lastSync = Date.now();
+          await store.putFolders([fobj]);
+        }
+        this.log(`[${acc.email}] ${path}: ${added.length} nya, ${changed.length} ändrade, ${removed.length} borta, ${fixed} lagade (senast ${maxUid}, servern ${info.uidNext})`);
+        return { added, first, changed: changed.length + removed.length + fixed + (patches.touched ? 1 : 0), onlyFlags: !added.length && !removed.length && !fixed && !patches.touched ? changed : null };
+      });
+      this.setStatus(acc.id, { state: 'ok', error: null, lastSync: Date.now(), folder: null });
+      this._retry.delete(acc.id);
+      if (res.onlyFlags) { if (res.onlyFlags.length) this.emit('patch', res.onlyFlags.map((m) => ({ key: m.key, patch: { flags: m.flags, labels: m.labels } })), 'flags'); }
+      else if (res.added.length || res.changed) this.emit('messages', acc.id, path);
+      if (res.added.length || res.changed) this.emit('folders', acc.id);
+      if (res.added.length) store.addContacts(res.added.map((m) => ({ name: m.fromName, address: m.fromAddr }))).catch(() => {});
+      if (opts.notify && !res.first) this.notifyNew(acc, res.added);
+      if (opts.bodies !== false) this.fetchBodies(acc, path).catch((e) => this.log('Kropp: ' + e.message));
+      return res;
+    } catch (e) {
+      this.setStatus(acc.id, { state: 'error', error: e.message, folder: null });
+      throw e;
     }
   }
 
-  async enrich(m, raw, partial, parsed) {
+  // Äldre versioner kunde skriva över brev med tomma fält ("okänd", "inget ämne"). De hämtas om här.
+  async repair(acc, c, path, list, uidValidity) {
+    let n = 0;
+    for (let i = 0; i < list.length; i += 200) {
+      const part = new Map(list.slice(i, i + 200).map((m) => [m.uid, m]));
+      const upd = [];
+      for (const f of await c.fetch(seqSet([...part.keys()]), this.fetchItems(acc))) {
+        const m = part.get(f.uid);
+        if (!m || !f.header) continue;
+        const { snippet, text, attNames, bodyState, hasAtt, ...r } = await this.recordFromFetch(acc, path, f, uidValidity || m.uidValidity);
+        upd.push({ key: m.key, patch: { ...r, hasAtt: hasAtt || m.hasAtt, fixed: 1 } });
+      }
+      await store.patchMessages(upd);
+      n += upd.length;
+    }
+    return n;
+  }
+
+  // Hämtar hela brev för de senaste (för förhandsvisning och fritextsökning), i små portioner
+  async fetchBodies(acc, path) {
+    const k = acc.id + '\n' + path;
+    if (this.bodyRun.has(k)) return;
+    this.bodyRun.add(k);
+    try {
+      const gm = isGmail(acc);
+      const maxSize = ((globalThis.__noixSettings && globalThis.__noixSettings.maxBodyKB) || 600) * 1024;
+      const todo = (await store.getBoxTop(acc.id, path, gm ? 60 : acc.bodyCount || 150)).filter((m) => !m.bodyState && m.size < maxSize).slice(0, gm ? 30 : 1000);
+      let first = true;
+      for (const batch of portions(todo, gm ? 5 : 12, 800e3)) {
+        if (gm && !first) await sleep(3000);
+        first = false;
+        const upd = [];
+        await this.lane(acc.id).run(() => this.withImap(acc, async (c) => {
+          await c.select(path);
+          for (const f of await c.fetch(seqSet(batch.map((m) => m.uid)), 'UID BODY.PEEK[]')) {
+            const m = batch.find((x) => x.uid === f.uid);
+            if (!m) continue;
+            await store.putBody(m.key, f.source);
+            upd.push({ key: m.key, patch: await this.textPatch(m, f.source) });
+          }
+        }), PRIO.bodies);
+        await this.applyText(upd);
+      }
+    } finally { this.bodyRun.delete(k); }
+  }
+
+  async applyText(upd) {
+    if (!upd.length) return;
+    await store.patchMessages(upd);
+    this.emit('patch', upd.map(({ key, patch }) => ({ key, patch: { snippet: patch.snippet, hasAtt: patch.hasAtt, attNames: patch.attNames, bodyState: patch.bodyState } })), 'text');
+  }
+
+  // Räknar ut förhandsvisning, söktext och bilagor för ett brev. Ändrar inget annat i posten.
+  async textPatch(m, raw, parsed) {
+    const out = { bodyState: 1 };
     try {
       const p = parsed || await parseMessage(raw);
       const text = p.text || htmlToText(p.html);
-      m.snippet = makeSnippet(text);
-      m.text = text.slice(0, 60000);
+      out.snippet = makeSnippet(text);
+      out.text = text.slice(0, 60000);
       const atts = (p.attachments || []).filter((a) => a.disposition === 'attachment' || (a.filename && !a.contentId) || (a.filename && !/^image\//.test(a.mimeType)));
-      m.attNames = atts.map((a) => a.filename).join(' ');
-      if (atts.length) m.hasAtt = true;
+      out.attNames = atts.map((a) => a.filename).join(' ');
+      out.hasAtt = !!(m.hasAtt || atts.length);
     } catch (e) {}
-    m.bodyState = 1;
-    return m;
+    return out;
   }
 
-  // Hämtar råbrevet (minne → lokal databas → server) och tolkar det.
-  // Brev hämtas över en egen snabb anslutning så att de aldrig behöver vänta på synk/indexering.
+  async enrich(m, raw) { return Object.assign(m, await this.textPatch(m, raw)); }
+
+  // ---------- Öppna brev ----------
+  // Minne → lokal databas → server. Servern nås över en egen anslutning och ett brev som
+  // användaren öppnar går alltid före förhämtningen.
   cachedMessage(key) {
     const c = this.bodyCache.get(key);
     if (!c || c.then) return null;
@@ -392,18 +496,17 @@ class MailService extends Emitter {
     while (this.bodyCache.size > 60) this.bodyCache.delete(this.bodyCache.keys().next().value);
   }
 
-  openMessage(m) {
+  openMessage(m, prio = PRIO.open) {
     const hit = this.bodyCache.get(m.key);
-    if (hit) return hit.then ? hit : Promise.resolve(hit);
+    if (hit) { const j = this.inflight.get(m.key); if (j && prio > j.prio) j.prio = prio; return hit.then ? hit : Promise.resolve(hit); }
     const p = (async () => {
       let raw = await store.getBody(m.key);
       if (!raw) {
-        await this.loadBodies([m], true);
+        await this.loadBody(m, prio);
         raw = await store.getBody(m.key);
         if (!raw) throw new Error('Kunde inte hämta brevet – det kan ha flyttats eller tagits bort.');
       }
-      const parsed = await parseMessage(raw);
-      const out = { raw, parsed };
+      const out = { raw, parsed: await parseMessage(raw) };
       this._cache(m.key, out);
       return out;
     })();
@@ -412,47 +515,26 @@ class MailService extends Emitter {
     return p;
   }
 
-  // Hämtar flera brev i ett enda FETCH per mapp och sparar dem lokalt
-  async loadBodies(msgs, urgent) {
-    const have = await store.hasBodies(msgs.map((m) => m.key));
-    const need = msgs.filter((m) => !have.has(m.key) && !this.inflight.has(m.key));
-    const waits = msgs.filter((m) => this.inflight.has(m.key)).map((m) => this.inflight.get(m.key));
-    for (const g of this.groupByBox(need)) {
-      if (g.acc.type === 'pop3') continue;
-      const byUid = new Map(g.msgs.map((m) => [Number(m.uid), m]));
-      const run = () => this.lock(g.acc.id + FAST, () => this.withImap(g.acc, async (c) => {
-        await c.select(g.folder, true);
-        const got = await c.fetch([...byUid.keys()].join(','), 'UID BODY.PEEK[]');
-        const upd = [];
-        for (const f of got) {
-          const m = byUid.get(Number(f.uid));
-          if (!m || !f.source) continue;
-          await store.putBody(m.key, f.source);
-          if (m.bodyState !== 1) {
-            const parsed = await parseMessage(f.source).catch(() => null);
-            const u = await this.enrich({ ...m }, f.source, false, parsed);
-            upd.push(u); Object.assign(m, { snippet: u.snippet, hasAtt: u.hasAtt, attNames: u.attNames, bodyState: 1 });
-            if (parsed && !this.bodyCache.has(m.key)) this._cache(m.key, { raw: f.source, parsed });
-          }
-        }
-        if (upd.length) await store.putMessages(upd);
-      }, FAST));
-      const p = run();
-      for (const m of g.msgs) this.inflight.set(m.key, p);
-      p.finally(() => { for (const m of g.msgs) if (this.inflight.get(m.key) === p) this.inflight.delete(m.key); }).catch(() => {});
-      waits.push(p);
-    }
-    if (urgent) await Promise.all(waits);
-    else await Promise.allSettled(waits);
+  loadBody(m, prio) {
+    const old = this.inflight.get(m.key);
+    if (old) { if (prio > old.prio) old.prio = prio; return old.promise; }
+    const acc = getAccount(m.accountId);
+    if (!acc || acc.type === 'pop3') return Promise.resolve();
+    const job = this.lane(acc.id + FAST).add(() => this.withImap(acc, async (c) => {
+      await c.select(m.folder, true);
+      const f = (await c.fetch(String(m.uid), 'UID BODY.PEEK[]')).find((x) => x.uid === Number(m.uid));
+      if (!f) return;
+      await store.putBody(m.key, f.source);
+      if (m.bodyState !== 1) await this.applyText([{ key: m.key, patch: await this.textPatch(m, f.source) }]);
+    }, FAST), prio);
+    this.inflight.set(m.key, job);
+    job.promise.catch(() => {}).then(() => this.inflight.delete(m.key));
+    return job.promise;
   }
 
-  // Förhämtar och förtolkar brev runt det man läser, så nästa/föregående öppnas direkt
+  // Förhämtar brev runt det man läser, så att nästa och föregående öppnas direkt
   prefetch(msgs) {
-    const list = msgs.filter((m) => m && !this.bodyCache.has(m.key) && (!m.size || m.size < 3_000_000));
-    if (!list.length) return;
-    this.loadBodies(list, false).then(() => {
-      for (const m of list) this.openMessage(m).catch(() => {});
-    }).catch(() => {});
+    for (const m of msgs) if (m && !this.bodyCache.has(m.key) && !(m.size > 1_500_000)) this.openMessage(m, PRIO.prefetch).catch(() => {});
   }
 
   // ---------- Åtgärder ----------
@@ -466,44 +548,33 @@ class MailService extends Emitter {
     return [...g.values()].filter((x) => x.acc);
   }
 
-  async setFlag(msgs, flag, on) {
-    // Uppdatera lokalt direkt. Olästa räknas om med en differens i stället för att läsa hela mappen.
-    const delta = new Map();
-    const upd = msgs.map((m) => {
-      const had = m.flags.includes(flag);
-      if (flag === '\\Seen' && had !== on) {
-        const k = m.accountId + '\n' + m.folder;
-        delta.set(k, (delta.get(k) || 0) + (on ? -1 : 1));
-      }
-      return { ...m, flags: on ? [...new Set([...m.flags, flag])] : m.flags.filter((f) => f !== flag) };
-    });
-    await store.putMessages(upd);
-    msgs.forEach((m, i) => (m.flags = upd[i].flags));
-    this.emit('flags');
-    for (const [k, d] of delta) {
-      const [accId, folder] = k.split('\n');
-      const f = this.getFolders(accId).find((x) => x.path === folder);
-      if (f) f.unseen = Math.max(0, (f.unseen || 0) + d);
+  bumpUnseen(msgs, fn) {
+    let any = false;
+    for (const m of msgs) {
+      const d = fn(m);
+      if (!d) continue;
+      const f = this.getFolders(m.accountId).find((x) => x.path === m.folder);
+      if (f) { f.unseen = Math.max(0, (f.unseen || 0) + d); any = true; }
     }
-    if (delta.size) this.emit('folders');
-    // Servern skrivs över en egen snabb anslutning, så att den inte väntar på synk
-    for (const g of this.groupByBox(msgs)) {
-      if (g.acc.type === 'pop3') continue;
-      this.lock(g.acc.id + FAST, () => this.withImap(g.acc, async (c) => {
-        await c.select(g.folder);
-        await c.store(g.msgs.map((m) => m.uid), on ? '+FLAGS' : '-FLAGS', [flag]);
-      }, FAST)).catch((e) => this.emit('error', 'Kunde inte ändra flagga: ' + e.message));
-    }
+    if (any) this.emit('folders');
   }
 
-  async updateUnseenCounts(msgs) {
-    for (const g of this.groupByBox(msgs)) {
-      const f = this.getFolders(g.acc.id).find((x) => x.path === g.folder);
-      if (!f) continue;
-      const all = await store.getBox(g.acc.id, g.folder);
-      f.unseen = all.filter((m) => !m.flags.includes('\\Seen')).length;
+  async setFlag(msgs, flag, on) {
+    const upd = msgs.filter((m) => m.flags.includes(flag) !== on);
+    if (!upd.length) return;
+    const next = (m) => ({ flags: on ? [...new Set([...m.flags, flag])] : m.flags.filter((f) => f !== flag) });
+    if (flag === '\\Seen') this.bumpUnseen(upd, () => (on ? -1 : 1));
+    // Syns direkt i gränssnittet, sparas sedan lokalt och på servern
+    this.emit('patch', upd.map((m) => ({ key: m.key, patch: next(m) })), 'flags');
+    const groups = this.groupByBox(upd);
+    await store.patchMessages(upd.map((m) => ({ key: m.key, patch: next })));
+    for (const g of groups) {
+      if (g.acc.type === 'pop3') continue;
+      this.lane(g.acc.id + FAST).run(() => this.withImap(g.acc, async (c) => {
+        await c.select(g.folder);
+        await c.store(g.msgs.map((m) => m.uid), on ? '+FLAGS' : '-FLAGS', [flag]);
+      }, FAST), PRIO.action).catch((e) => this.emit('error', 'Kunde inte ändra flagga: ' + e.message));
     }
-    this.emit('folders');
   }
 
   async setLabels(msgs, add, remove) {
@@ -513,15 +584,17 @@ class MailService extends Emitter {
         await c.select(g.folder);
         if (add.length) await c.storeLabels(g.msgs.map((m) => m.uid), '+', add);
         if (remove.length) await c.storeLabels(g.msgs.map((m) => m.uid), '-', remove);
-      }));
-      const upd = g.msgs.map((m) => ({ ...m, labels: [...new Set([...(m.labels || []), ...add])].filter((l) => !remove.includes(l)) }));
-      await store.putMessages(upd);
+      }), PRIO.action);
+      await store.patchMessages(g.msgs.map((m) => ({ key: m.key, patch: (x) => ({ labels: [...new Set([...(x.labels || []), ...add])].filter((l) => !remove.includes(l)) }) })));
     }
     this.emit('messages');
   }
 
-  // Flytta till mapp (dest = sökväg i samma konto, eller roll som 'trash')
-  async move(msgs, dest, opts = {}) {
+  // Flytta till mapp (dest = sökväg i samma konto, eller roll som 'trash').
+  // Ger tillbaka en lista som undo() kan använda för att flytta tillbaka breven.
+  async move(msgs, dest) {
+    const undo = [];
+    this.bumpUnseen(msgs, (m) => (m.flags.includes('\\Seen') ? 0 : -1));
     for (const g of this.groupByBox(msgs)) {
       let target = dest;
       if (ROLES.includes(dest)) {
@@ -541,17 +614,43 @@ class MailService extends Emitter {
         await store.putMessages(moved);
         for (let i = 0; i < moved.length; i++) if (bodies[i]) await store.putBody(moved[i].key, bodies[i]);
         this.emit('messages', g.acc.id, g.folder);
+        undo.push({ acc: g.acc, from: g.folder, to: target, uids: g.msgs.map((m) => m.uid), local: moved });
         continue;
       }
+      this.leave(g.msgs);
       await store.deleteMessages(g.msgs.map((m) => m.key));
-      this.emit('messages', g.acc.id, g.folder);
-      await this.lock(g.acc.id, () => this.withImap(g.acc, async (c) => {
-        await c.select(g.folder);
-        await c.move(g.msgs.map((m) => m.uid), target);
-      })).catch((e) => { this.emit('error', 'Kunde inte flytta: ' + e.message); this.syncBox(g.acc, g.folder).catch(() => {}); });
+      try {
+        const uids = await this.lane(g.acc.id + FAST).run(() => this.withImap(g.acc, async (c) => {
+          await c.select(g.folder);
+          return c.move(g.msgs.map((m) => m.uid), target);
+        }, FAST), PRIO.action);
+        if (uids && uids.length === g.msgs.length) undo.push({ acc: g.acc, from: g.folder, to: target, uids });
+      } catch (e) {
+        this.emit('error', 'Kunde inte flytta: ' + e.message);
+        for (const m of g.msgs) this.leaving.delete(m.key);
+        await store.putMessages(g.msgs);
+        this.emit('messages', g.acc.id, g.folder);
+      }
       this.syncBox(g.acc, target, { bodies: false }).catch(() => {});
     }
-    this.updateUnseenCounts(msgs);
+    return undo;
+  }
+
+  leave(msgs) {
+    for (const m of msgs) this.leaving.add(m.key);
+    setTimeout(() => { for (const m of msgs) this.leaving.delete(m.key); }, 60e3);
+  }
+
+  async undo(list) {
+    for (const u of list) {
+      if (u.local) { await this.move(u.local, u.from); continue; }
+      await store.deleteMessages(u.uids.map((x) => msgKey(u.acc.id, u.to, x)));
+      await this.lane(u.acc.id + FAST).run(() => this.withImap(u.acc, async (c) => {
+        await c.select(u.to, false, true);
+        await c.move(u.uids, u.from);
+      }, FAST), PRIO.action);
+      await this.syncBox(u.acc, u.from, { prio: PRIO.action });
+    }
   }
 
   async gmailArchive(g) {
@@ -560,7 +659,7 @@ class MailService extends Emitter {
       await c.select(g.folder);
       await c.store(g.msgs.map((m) => m.uid), '+FLAGS', ['\\Deleted']);
       await c.expunge(g.msgs.map((m) => m.uid));
-    }));
+    }), PRIO.action);
   }
 
   async copy(msgs, dest) {
@@ -576,30 +675,34 @@ class MailService extends Emitter {
 
   // Ta bort: flytta till papperskorgen, eller radera för gott om de redan ligger där
   async remove(msgs, permanent = false) {
+    const undo = [];
     for (const g of this.groupByBox(msgs)) {
       const trash = this.folderByRole(g.acc, 'trash');
-      if (!permanent && trash && trash.path !== g.folder) { await this.move(g.msgs, trash.path); continue; }
+      if (!permanent && trash && trash.path !== g.folder) { undo.push(...await this.move(g.msgs, trash.path)); continue; }
+      this.bumpUnseen(g.msgs, (m) => (m.flags.includes('\\Seen') ? 0 : -1));
+      this.leave(g.msgs);
       await store.deleteMessages(g.msgs.map((m) => m.key));
       if (g.acc.type === 'pop3') {
         if (g.acc.deleteOnServerWhenDeleted) await this.popDelete(g.acc, g.msgs.map((m) => m.popUid || m.uid));
         continue;
       }
-      await this.lock(g.acc.id, () => this.withImap(g.acc, async (c) => {
+      await this.lane(g.acc.id + FAST).run(() => this.withImap(g.acc, async (c) => {
         await c.select(g.folder);
         await c.store(g.msgs.map((m) => m.uid), '+FLAGS', ['\\Deleted']);
         await c.expunge(g.msgs.map((m) => m.uid));
-      })).catch((e) => this.emit('error', 'Kunde inte ta bort: ' + e.message));
+      }, FAST), PRIO.action).catch((e) => this.emit('error', 'Kunde inte ta bort: ' + e.message));
     }
-    this.emit('messages');
-    this.updateUnseenCounts(msgs);
+    return undo;
   }
 
   async emptyFolder(acc, path) {
-    const all = await store.getBox(acc.id, path);
+    const count = await store.boxCount(acc.id, path);
     await store.clearBox(acc.id, path);
+    const fo = this.getFolders(acc.id).find((x) => x.path === path);
+    if (fo) { fo.unseen = 0; fo.total = 0; }
     if (acc.type !== 'pop3') {
       await this.lock(acc.id, () => this.withImap(acc, async (c) => {
-        const info = await c.select(path);
+        const info = await c.select(path, false, true);
         if (info.exists) {
           await c.cmd(['STORE 1:* +FLAGS.SILENT (\\Deleted)']);
           await c.expunge();
@@ -607,18 +710,21 @@ class MailService extends Emitter {
       }));
     }
     this.emit('messages', acc.id, path);
-    return all.length;
+    return count;
   }
 
   async markFolderRead(acc, path) {
-    const all = (await store.getBox(acc.id, path)).filter((m) => !m.flags.includes('\\Seen'));
-    await this.setFlag(all, '\\Seen', true);
+    const keys = (await store.boxMarks(acc.id, path)).filter((x) => x.u).map((x) => x.key);
+    const list = keys.map((key) => ({ key, patch: (m) => ({ flags: [...new Set([...m.flags, '\\Seen'])] }) }));
+    for (let i = 0; i < list.length; i += 500) await store.patchMessages(list.slice(i, i + 500));
+    const f = this.getFolders(acc.id).find((x) => x.path === path);
+    if (f) { f.unseen = 0; await store.putFolders([f]); }
+    this.emit('messages', acc.id, path); this.emit('folders', acc.id);
     if (acc.type !== 'pop3') {
       await this.lock(acc.id, () => this.withImap(acc, async (c) => {
-        await c.select(path);
-        const uids = await c.search(['UNSEEN']);
-        await c.store(uids, '+FLAGS', ['\\Seen']);
-      })).catch(() => {});
+        await c.select(path, false, true);
+        await c.store(await c.search(['UNSEEN']), '+FLAGS', ['\\Seen']);
+      }), PRIO.action);
     }
   }
 
@@ -650,15 +756,14 @@ class MailService extends Emitter {
       }
       uids = uids.sort((a, b) => b - a).slice(0, 300);
       if (!uids.length) return [];
-      const cached = new Map((await store.getBox(acc.id, path)).map((m) => [m.uid, m]));
+      const cached = new Map((await store.getMany(uids.map((u) => msgKey(acc.id, path, u)))).filter(Boolean).map((m) => [m.uid, m]));
       const missing = uids.filter((u) => !cached.has(u));
       const recs = [];
       if (missing.length) {
-        const got = await c.fetch(missing.join(','), this.fetchItems(acc));
-        for (const f of got) recs.push(await this.recordFromFetch(acc, path, f, info.uidValidity));
+        const got = await c.fetch(seqSet(missing), this.fetchItems(acc));
+        for (const f of got) if (missing.includes(f.uid)) recs.push(await this.recordFromFetch(acc, path, f, info.uidValidity));
         await store.putMessages(recs);
       }
-      c.selected = null; // EXAMINE -> nästa gång SELECT igen
       return uids.map((u) => cached.get(u) || recs.find((r) => r.uid === u)).filter(Boolean);
     }));
   }
@@ -671,7 +776,7 @@ class MailService extends Emitter {
     return c;
   }
 
-  async syncPop(acc) {
+  async syncPop(acc, { notify } = {}) {
     return this.lock(acc.id, async () => {
       this.setStatus(acc.id, { state: 'sync', folder: 'INBOX' });
       let c;
@@ -709,7 +814,8 @@ class MailService extends Emitter {
         await store.kvSet('pop:' + acc.id, [...known]);
         await c.quit();
         const f = this.getFolders(acc.id).find((x) => x.path === 'INBOX');
-        if (f) f.unseen = (await store.getBox(acc.id, 'INBOX')).filter((m) => !m.flags.includes('\\Seen')).length;
+        if (f) f.unseen = (await store.boxMarks(acc.id, 'INBOX')).filter((x) => x.u).length;
+        if (notify && !first) this.notifyNew(acc, added);
         this.setStatus(acc.id, { state: 'ok', error: null, lastSync: Date.now(), folder: null });
         if (added.length) { this.emit('messages', acc.id, 'INBOX'); store.addContacts(added.map((m) => ({ name: m.fromName, address: m.fromAddr }))).catch(() => {}); }
         return { added, changed: 0 };
@@ -816,65 +922,59 @@ class MailService extends Emitter {
 
   async indexAccount(acc) {
     if (!acc.enabled || acc.type === 'pop3' || this.indexing.has(acc.id)) return;
-    if (globalThis.__noixSettings && globalThis.__noixSettings.indexAll === false) { this.setIndex(acc, { complete: false, phase: 'av' }); return; }
     this.indexing.add(acc.id);
-    const pause = () => sleep(40);
+    const pause = () => sleep(60);
+    const bg = (fn) => this.lane(acc.id).run(() => this.withImap(acc, fn), PRIO.index);
     let headers = 0, texts = 0, totalMsgs = 0;
     try {
+      await this.tidy(acc, pause, bg);
+      if (globalThis.__noixSettings && globalThis.__noixSettings.indexAll === false) { this.setIndex(acc, { complete: false, phase: 'av' }); return; }
       const folders = this.indexFolders(acc);
       this.setIndex(acc, { phase: 'rubriker', complete: false, folders: folders.length, headers, texts });
+      // 1. rubriker för alla äldre brev
       for (const f of folders) {
-        // 1. rubriker för alla äldre brev
-        const cached = await store.getBox(acc.id, f.path);
-        const have = new Set(cached.map((m) => m.uid));
-        const minUid = cached.reduce((n, m) => Math.min(n, m.uid), Infinity);
-        const { uids, uidValidity, exists } = await this.lock(acc.id, () => this.withImap(acc, async (c) => {
+        const have = await store.boxUids(acc.id, f.path);
+        const minUid = have.reduce((n, u) => Math.min(n, u), Infinity);
+        const { uids, uidValidity, exists } = await bg(async (c) => {
           const info = await c.select(f.path);
-          if (!info.exists) return { uids: [], uidValidity: info.uidValidity, exists: 0 };
-          if (minUid <= 1) return { uids: [], uidValidity: info.uidValidity, exists: info.exists };
-          const u = await c.search([minUid === Infinity ? 'ALL' : `UID 1:${minUid - 1}`]).catch(() => []);
-          return { uids: u, uidValidity: info.uidValidity, exists: info.exists };
-        }));
+          if (!info.exists || minUid <= 1) return { uids: [], uidValidity: info.uidValidity, exists: info.exists };
+          return { uids: await c.search([minUid === Infinity ? 'ALL' : `UID 1:${minUid - 1}`]).catch(() => []), uidValidity: info.uidValidity, exists: info.exists };
+        });
         totalMsgs += exists;
-        if (cached.length && cached[0].uidValidity !== uidValidity) continue; // vanlig synk tar hand om det
-        const missing = uids.filter((u) => !have.has(u)).sort((a, b) => b - a);
-        for (let i = 0; i < missing.length; i += 300) {
-          const chunk = missing.slice(i, i + 300);
-          const got = await this.lock(acc.id, () => this.withImap(acc, async (c) => {
-            await c.select(f.path);
-            return c.fetch(chunk.join(','), this.fetchItems(acc));
-          }));
+        const top = await store.getBoxTop(acc.id, f.path, 1);
+        if (top.length && top[0].uidValidity !== uidValidity) continue; // vanlig synk tar hand om det
+        const known = new Set(have);
+        const missing = uids.filter((u) => !known.has(u)).sort((a, b) => b - a);
+        for (let i = 0; i < missing.length; i += 200) {
+          const got = await bg(async (c) => { await c.select(f.path); return c.fetch(seqSet(missing.slice(i, i + 200)), this.fetchItems(acc)); });
           const recs = [];
-          for (const x of got) if (x.uid) recs.push(await this.recordFromFetch(acc, f.path, x, uidValidity));
+          for (const x of got) if (x.uid && !known.has(x.uid)) recs.push(await this.recordFromFetch(acc, f.path, x, uidValidity));
           await store.putMessages(recs);
           headers += recs.length;
           this.setIndex(acc, { headers, total: totalMsgs });
-          this.emit('messages', acc.id, f.path);
+          this.emit('older', acc.id, f.path);
           await pause();
         }
       }
-      // 2. brödtext för alla brev som saknar den
+      // 2. brödtext för alla brev som saknar den, nyast först
       this.setIndex(acc, { phase: 'text', total: totalMsgs });
       for (const f of folders) {
-        const todo = (await store.getBox(acc.id, f.path)).filter((m) => !m.bodyState).sort((a, b) => b.date - a.date);
-        for (let i = 0; i < todo.length; i += 25) {
-          const batch = todo.slice(i, i + 25);
-          const got = await this.lock(acc.id, () => this.withImap(acc, async (c) => {
-            await c.select(f.path);
-            return c.fetch(batch.map((m) => m.uid).join(','), 'UID BODY.PEEK[]<0.262144>');
-          })).catch(() => []);
-          const upd = [];
-          for (const x of got) {
-            const m = batch.find((y) => y.uid === x.uid);
-            if (!m || !x.source) continue;
-            upd.push(await this.enrich({ ...m }, x.source, x.source.length < (m.size || 0)));
+        const uids = (await store.boxUids(acc.id, f.path)).reverse();
+        for (let i = 0; i < uids.length; i += 500) {
+          const todo = (await store.getMany(uids.slice(i, i + 500).map((u) => msgKey(acc.id, f.path, u)))).filter((m) => m && !m.bodyState);
+          for (const batch of portions(todo, 20, 800e3, 262144)) {
+            const got = await bg(async (c) => { await c.select(f.path); return c.fetch(seqSet(batch.map((m) => m.uid)), 'UID BODY.PEEK[]<0.262144>'); });
+            const upd = [];
+            for (const x of got) { const m = batch.find((y) => y.uid === x.uid); if (m) upd.push({ key: m.key, patch: await this.textPatch(m, x.source) }); }
+            // brev som inte gick att hämta markeras så att de inte försöks igen hela tiden
+            const done = new Set(upd.map((u) => u.key));
+            for (const m of batch) if (!done.has(m.key)) upd.push({ key: m.key, patch: { bodyState: 2 } });
+            await this.applyText(upd);
+            texts += upd.length;
+            this.setIndex(acc, { texts });
+            await pause();
           }
-          // brev som inte gick att hämta markeras så att de inte försöks igen hela tiden
-          for (const m of batch) if (!upd.find((u) => u.key === m.key)) upd.push({ ...m, bodyState: 2 });
-          await store.putMessages(upd);
-          texts += upd.length;
-          this.setIndex(acc, { texts });
-          await pause();
+          await sleep(0);
         }
       }
       this.setIndex(acc, { phase: 'klart', complete: true, finished: Date.now() });
@@ -887,6 +987,23 @@ class MailService extends Emitter {
     }
   }
 
+  // Görs en gång per konto efter uppgraderingen: listar olästa och flaggade, och lagar tomma poster
+  async tidy(acc, pause, bg) {
+    if (await store.kvGet('tidy1:' + acc.id)) return;
+    const bad = new Map();
+    await store.sweep(acc.id, async (recs) => {
+      for (const m of recs) if (broken(m)) { if (!bad.has(m.folder)) bad.set(m.folder, []); bad.get(m.folder).push(m); }
+    }, pause);
+    this.emit('older', acc.id);
+    let n = 0;
+    for (const [path, list] of bad) {
+      for (let i = 0; i < list.length; i += 200) n += await bg(async (c) => { const info = await c.select(path); return this.repair(acc, c, path, list.slice(i, i + 200), info.uidValidity); });
+      this.emit('messages', acc.id, path);
+    }
+    this.log(`[${acc.email}] genomgång klar, ${n} brev lagade`);
+    await store.kvSet('tidy1:' + acc.id, Date.now());
+  }
+
   // ---------- Bakgrundskoll ----------
   async fullSync(acc, { notify = false, manual = false } = {}) {
     if (!acc.enabled) return;
@@ -895,76 +1012,106 @@ class MailService extends Emitter {
       if (st && st.lastSync && Date.now() - st.lastSync < 15 * 60e3) return;
     }
     try {
-      if (acc.type === 'pop3') {
-        await this.loadFolders(acc);
-        const r = await this.syncPop(acc);
-        if (notify) this.notifyNew(acc, r.added);
-        return;
-      }
       if (!this.getFolders(acc.id).length) await this.loadFolders(acc);
-      if (!this.getFolders(acc.id).length || !this._listed?.has(acc.id)) {
+      if (acc.type === 'pop3') { await this.syncPop(acc, { notify }); return; }
+      let inbox = this.folderByRole(acc, 'inbox');
+      const prio = manual ? PRIO.action : PRIO.sync;
+      // Känd inkorg hämtas först så att nya brev syns direkt; mapplistan får vänta
+      if (inbox) await this.syncBox(acc, inbox.path, { notify, prio });
+      if (!this.listed.has(acc.id)) {
         await this.syncFolderList(acc);
-        (this._listed ||= new Set()).add(acc.id);
+        this.listed.add(acc.id);
+        if (!inbox) { inbox = this.folderByRole(acc, 'inbox'); if (inbox) await this.syncBox(acc, inbox.path, { notify, prio }); }
         this.refreshCounts(acc).catch(() => {});
       }
-      const inbox = this.folderByRole(acc, 'inbox');
-      if (inbox) {
-        const r = await this.syncBox(acc, inbox.path, { full: !this._fullDone?.has(acc.id) });
-        (this._fullDone ||= new Set()).add(acc.id);
-        if (notify) this.notifyNew(acc, r.added);
-      }
-      this._retry?.delete(acc.id);
-      this.emit('messages', acc.id, inbox ? inbox.path : null);
+      this.watch(acc);
       const st = this.indexStatus.get(acc.id);
-      if (!st || (!st.complete && st.phase !== 'rubriker' && st.phase !== 'text') || (st.complete && Date.now() - st.finished > 6 * 3600e3)) {
-        setTimeout(() => this.indexAccount(acc), 3000);
-      }
+      if (!st || !st.complete || Date.now() - st.finished > 6 * 3600e3) setTimeout(() => this.indexAccount(getAccount(acc.id) || acc), 4000);
     } catch (e) {
       this.log(`[${acc.email}] FEL ${e.message}`);
-      // Fel ska synas: markeringen i mappfältet och ett meddelande vid Hämta post
       this.setStatus(acc.id, { state: 'error', error: e.message, folder: null });
-      this.emit('error', `${acc.email}: ${e.message}`);
-      if (!manual) this.scheduleRetry(acc, notify);
+      // Bara när användaren själv bett om post visas ett meddelande. Annars räcker märket vid kontot.
+      if (manual) this.emit('error', `${acc.email}: ${e.message}`);
+      this.scheduleRetry(acc, notify);
     }
   }
 
-  // Försök igen efter 1, 2, 3 och 5 minuter efter ett misslyckat automatiskt synk
+  // Försöker igen efter 15 s, 1, 2 och sedan var 5:e minut tills det går
   scheduleRetry(acc, notify) {
-    this._retry ||= new Map();
-    const n = (this._retry.get(acc.id) || 0) + 1;
-    if (n > 4) return;
-    this._retry.set(acc.id, n);
-    const wait = [1, 2, 3, 5][n - 1] * 60e3;
-    setTimeout(() => this.fullSync(getAccount(acc.id) || acc, { notify }), wait);
+    const old = this._retry.get(acc.id) || { n: 0 };
+    clearTimeout(old.t);
+    const n = old.n + 1;
+    const wait = [15, 60, 120, 300][Math.min(n, 4) - 1] * 1000;
+    this._retry.set(acc.id, { n, t: setTimeout(() => { const a = getAccount(acc.id); if (a) this.fullSync(a, { notify }); }, wait) });
   }
 
-  // Vakthund: om ett konto inte synkats på länge (sömn, nätbyte, timer som pausats) görs en synk.
-  watchdog() {
-    for (const acc of getAccounts()) {
-      if (!acc.enabled || acc.type === 'pop3' || !acc.checkMinutes) continue;
-      const st = this.status.get(acc.id) || {};
-      if (st.state === 'sync') continue;
-      if (st.state === 'error' && (this._retry?.get(acc.id) || 0) >= 4) continue; // ge upp, användaren får felet i gränssnittet
-      const stale = Date.now() - (st.lastSync || 0) > Math.max(15, acc.checkMinutes * 3) * 60e3;
-      if (stale) { this.log(`[${acc.email}] vakthund: ingen lyckad synk på länge, synkar nu`); this.fullSync(getAccount(acc.id) || acc, { notify: true }); }
+  // Håller en egen anslutning öppen där servern säger till direkt när det kommer ett brev (IMAP IDLE)
+  async watch(acc) {
+    if (this.watchers.has(acc.id) || acc.type === 'pop3' || !acc.checkMinutes) return;
+    const tok = {};
+    this.watchers.set(acc.id, tok);
+    let fail = 0;
+    while (this.watchers.get(acc.id) === tok) {
+      const a = getAccount(acc.id);
+      const inbox = a && a.enabled && this.folderByRole(a, 'inbox');
+      if (!inbox) break;
+      try {
+        const c = await this.imap(a, PUSH);
+        if (!c.caps.has('IDLE')) { this.log(`[${a.email}] servern saknar push, kollar var ${a.checkMinutes}:e minut`); await this.drop(a.id + PUSH); break; }
+        await c.select(inbox.path, true);
+        this.setStatus(a.id, { push: true });
+        if (fail) { fail = 0; this.syncBox(a, inbox.path, { notify: true }).catch(() => {}); }
+        if (await c.idle(8 * 60e3)) await this.syncBox(a, inbox.path, { notify: true }).catch(() => {});
+      } catch (e) {
+        fail++;
+        this.setStatus(acc.id, { push: false });
+        await this.drop(acc.id + PUSH);
+        await sleep(Math.min(300, 5 * 2 ** fail) * 1000);
+      }
+    }
+    if (this.watchers.get(acc.id) === tok) this.watchers.delete(acc.id);
+  }
+
+  async drop(ck) {
+    const p = this.clients.get(ck);
+    this.clients.delete(ck);
+    if (p) try { const c = await p; c.conn && c.conn.close(); } catch (e) {}
+  }
+
+  // Datorn har vaknat eller bytt nät: gamla anslutningar är döda. Släng dem och hämta på nytt.
+  async wake(reason) {
+    this.log('Ansluter på nytt: ' + reason);
+    for (const ck of [...this.clients.keys()]) this.drop(ck);
+    for (const st of this.status.values()) if (st.push) st.push = false;
+    await sleep(800);
+    await this.syncAll(true);
+  }
+
+  // Fönstret visas igen: hämta bara från konton som inte nyss kollats
+  refreshStale(sec = 90) {
+    for (const a of getAccounts()) {
+      const st = this.status.get(a.id) || {};
+      if (a.enabled && st.state !== 'sync' && Date.now() - (st.lastSync || 0) > sec * 1000) this.fullSync(a, { notify: true });
     }
   }
 
   notifyNew(acc, added) {
     const fresh = (added || []).filter((m) => !m.flags.includes('\\Seen'));
-    if (!fresh.length) return;
-    this.emit('newmail', acc, fresh);
+    if (fresh.length) this.emit('newmail', acc, fresh);
   }
 
   startTimers() {
     for (const t of this.timers.values()) clearInterval(t);
     this.timers.clear();
-    if (this._watchdog) clearInterval(this._watchdog);
-    this._watchdog = setInterval(() => this.watchdog(), 60e3);
     for (const acc of getAccounts()) {
       if (!acc.enabled || !acc.checkMinutes) continue;
       this.timers.set(acc.id, setInterval(() => this.fullSync(getAccount(acc.id) || acc, { notify: true }), Math.max(1, acc.checkMinutes) * 60000));
     }
+    if (this._wakeTimer) return;
+    // Om klockan hoppat har datorn sovit
+    let last = Date.now();
+    this._wakeTimer = setInterval(() => { const now = Date.now(); if (now - last > 75e3) this.wake('datorn har sovit'); last = now; }, 15e3);
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('online', () => this.wake('nätet är tillbaka'));
   }
 
   async syncAll(notify = false, manual = false) {

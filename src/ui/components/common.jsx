@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useLayoutEffect } from 'preact/hooks';
 import { Icon } from '../icons.jsx';
-import { app, bump, closeMenu, closeDialog } from '../state.js';
+import { app, bump, useApp, closeMenu, closeDialog, dropToast } from '../state.js';
 
 // ---------- Rullgardinsmeny / snabbmeny med undermenyer ----------
 export function Dropdown({ x, y, items, onClose, level = 0 }) {
@@ -42,18 +42,58 @@ export function Dropdown({ x, y, items, onClose, level = 0 }) {
   );
 }
 
+// På mobilen visas menyer som ett ark nerifrån, med undermenyer på samma plats
+function MenuSheet({ items, title, onClose }) {
+  const [stack, setStack] = useState([{ items, title }]);
+  const cur = stack[stack.length - 1];
+  return (
+    <div class="sheet-bg menu" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div class="msheet" key={stack.length}>
+        <div class="grab" />
+        {cur.title || stack.length > 1 ? (
+          <div class="mshead">
+            {stack.length > 1 ? <button class="iconbtn" aria-label="Tillbaka" onClick={() => setStack(stack.slice(0, -1))}><Icon name="back" size={22} /></button> : null}
+            <b>{cur.title}</b>
+          </div>
+        ) : null}
+        <div class="mslist">
+          {cur.items.filter(Boolean).map((it, i) => {
+            if (it === '-') return <div class="sep" key={i} />;
+            if (it.header) return <div class="hd" key={i}>{it.header}</div>;
+            return (
+              <button key={i} class={'mi' + (it.check ? ' on' : '')} disabled={it.disabled} onClick={() => {
+                if (it.sub) { setStack([...stack, { items: typeof it.sub === 'function' ? it.sub() : it.sub, title: it.label }]); return; }
+                onClose(); it.action && it.action();
+              }}>
+                {it.icon ? <Icon name={it.icon} size={22} /> : <span class="noic" />}
+                <span class="lb">{it.label}</span>
+                {it.sub ? <Icon name="chevronRight" size={18} /> : it.check ? <Icon name="check" size={20} /> : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function GlobalMenu() {
-  if (!app.menu) return null;
-  return <Dropdown x={app.menu.x} y={app.menu.y} items={app.menu.items} onClose={closeMenu} />;
+  useApp('menu');
+  const m = app.menu;
+  if (!m) return null;
+  if (app.mobile) return <MenuSheet items={m.items} title={m.title} onClose={closeMenu} />;
+  return <Dropdown key={m.x + ':' + m.y} x={m.x} y={m.y} items={m.items} onClose={closeMenu} />;
 }
 
 export function Toasts() {
+  useApp('toast');
   return (
-    <div class="toast-wrap">
+    <div class="toast-wrap" role="status">
       {app.toasts.map((t) => (
         <div key={t.id} class={'toast' + (t.err ? ' err' : '')}>
           <span>{t.text}</span>
-          {t.action ? <button onClick={() => { t.action.fn(); app.toasts = app.toasts.filter((x) => x.id !== t.id); bump(); }}>{t.action.label}</button> : null}
+          {t.action ? <button onClick={() => { dropToast(t.id); t.action.fn(); }}>{t.action.label}</button> : null}
+          {t.err ? <button class="x" aria-label="Stäng" onClick={() => dropToast(t.id)}><Icon name="close" size={14} /></button> : null}
         </div>
       ))}
     </div>
@@ -68,7 +108,8 @@ export function Splitter({ horizontal, onDrag, onEnd, onStart }) {
     setDrag(true);
     onStart && onStart();
     const start = horizontal ? e.clientY : e.clientX;
-    const move = (ev) => onDrag((horizontal ? ev.clientY : ev.clientX) - start, ev);
+    let raf = 0, last;
+    const move = (ev) => { last = ev; if (!raf) raf = requestAnimationFrame(() => { raf = 0; onDrag((horizontal ? last.clientY : last.clientX) - start, last); }); };
     const up = () => { setDrag(false); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); onEnd && onEnd(); document.body.style.cursor = ''; };
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', up);
@@ -101,7 +142,7 @@ export function Dialog({ title, onClose, children, footer, size = '', icon }) {
 export function ConfirmDialog({ d }) {
   const done = (v) => { closeDialog(); d.resolve(v); };
   return (
-    <Dialog title="Noixerus E-post" size="small" onClose={() => done(false)} icon="info"
+    <Dialog title={d.title || 'Bekräfta'} size="small" onClose={() => done(false)} icon="info"
       footer={<><button class="btn" onClick={() => done(false)}>Avbryt</button><button class={'btn ' + (d.danger ? 'danger' : 'primary')} onClick={() => done(true)} autoFocus>{d.okText}</button></>}>
       <div style={{ whiteSpace: 'pre-wrap' }}>{d.text}</div>
     </Dialog>
@@ -112,7 +153,7 @@ export function PromptDialog({ d }) {
   const [v, setV] = useState(d.value || '');
   const done = (ok) => { closeDialog(); d.resolve(ok ? v : null); };
   return (
-    <Dialog title="Noixerus E-post" size="small" onClose={() => done(false)}
+    <Dialog title={d.title || 'Ange'} size="small" onClose={() => done(false)}
       footer={<><button class="btn" onClick={() => done(false)}>Avbryt</button><button class="btn primary" onClick={() => done(true)}>OK</button></>}>
       <div class="field"><label>{d.text}</label><input type="text" value={v} autoFocus onInput={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && done(true)} /></div>
     </Dialog>

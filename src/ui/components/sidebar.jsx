@@ -1,9 +1,10 @@
 import { Icon, ROLE_ICON } from '../icons.jsx';
-import { app, bump, setView, openMenu, actions, promptDlg, confirmDlg, toast, errToast, refreshList, openDialog } from '../state.js';
+import { app, bump, useApp, setView, openMenu, actions, promptDlg, confirmDlg, toast, errToast, refreshList, openDialog, rowByKey } from '../state.js';
+import { newDraft, openComposer } from '../compose.js';
 import { mail, ROLE_NAMES } from '../../core/mail.js';
 import { getAccounts, saveAccount, isGmail } from '../../core/accounts.js';
 import { getSettings, setSettings } from '../settings.js';
-import { colorFor } from '../util.js';
+import { colorFor, MOD } from '../util.js';
 
 const ROLE_ORDER = ['inbox', 'flagged', 'important', 'drafts', 'sent', 'archive', 'all', 'junk', 'trash'];
 
@@ -51,7 +52,7 @@ function dropHandlers(acc, path) {
       e.preventDefault();
       e.currentTarget.classList.remove('drop');
       const keys = JSON.parse(e.dataTransfer.getData('noix/keys') || '[]');
-      const msgs = keys.map((k) => app.rows.find((m) => m.key === k) || app.messages.find((m) => m.key === k)).filter(Boolean).flatMap((m) => m._thread || [m]);
+      const msgs = keys.map(rowByKey).filter(Boolean).flatMap((m) => m._thread || [m]);
       if (e.ctrlKey || e.altKey) actions.copyTo(msgs, acc.id, path); else actions.moveTo(msgs, acc.id, path);
     },
   };
@@ -73,25 +74,26 @@ function folderMenu(e, acc, f) {
   ]);
 }
 
-export function FolderTree({ compact }) {
+export function FolderTree() {
+  useApp('folders', 'ui');
   const s = getSettings();
   const v = app.view;
   const accounts = getAccounts();
   const toggle = (k) => { setSettings({ collapsed: { ...s.collapsed, [k]: !s.collapsed[k] } }); bump(); };
-  const isSel = (x) => JSON.stringify(x) === JSON.stringify(v);
+  const isSel = (x) => x.kind === v.kind && x.role === v.role && x.accountId === v.accountId && x.path === v.path && x.label === v.label;
   const out = [];
 
   // Smarta mappar
   if (s.unifiedInbox && accounts.length) {
     const smart = [['inbox', 'Alla inkorgar', 'inbox'], ['unread', 'Olästa', 'mail'], ['flagged', 'Flaggade', 'star'], ['drafts', 'Alla utkast', 'drafts'], ['sent', 'Alla skickade', 'sent'], ['all', 'Alla brev', 'all']].filter(([r]) => s.smartFolders[r]);
     if (smart.length) {
-      out.push(<div class={'sect' + (s.collapsed.__smart ? ' closed' : '')} onClick={() => toggle('__smart')}><Icon name="chevronDown" size={12} className="tw" />Översikt</div>);
+      out.push(<div role="button" class={'sect' + (s.collapsed.__smart ? ' closed' : '')} onClick={() => toggle('__smart')}><Icon name="chevronDown" size={12} className="tw" />Översikt</div>);
       if (!s.collapsed.__smart) for (const [role, name, icon] of smart) {
         const view = { kind: 'unified', role };
         let unseen = 0;
         if (role === 'inbox') for (const a of accounts) { const f = mail.folderByRole(a, 'inbox'); if (f && a.unified !== false) unseen += f.unseen || 0; }
         out.push(
-          <div class={'fitem' + (isSel(view) ? ' sel' : '') + (unseen ? ' unread' : '')} onClick={() => setView(view)}>
+          <div role="button" class={'fitem' + (isSel(view) ? ' sel' : '') + (unseen ? ' unread' : '')} onClick={() => setView(view)}>
             <Icon name={icon} size={17} /><span class="nm">{name}</span>{unseen && s.showCounts !== 'none' ? <span class="cnt">{unseen}</span> : null}
           </div>,
         );
@@ -104,7 +106,7 @@ export function FolderTree({ compact }) {
     const fs = treeOrder(mail.getFolders(acc.id).filter((f) => !(acc.hiddenFolders || []).includes(f.path)));
     const closed = s.collapsed[acc.id];
     out.push(
-      <div class={'sect' + (closed ? ' closed' : '')} onClick={() => toggle(acc.id)} onContextMenu={(e) => openMenu(e, [
+      <div role="button" class={'sect' + (closed ? ' closed' : '')} onClick={() => toggle(acc.id)} onContextMenu={(e) => openMenu(e, [
         { label: 'Hämta post', icon: 'getMail', action: () => mail.fullSync(acc).then(refreshList) },
         { label: 'Uppdatera mapplistan', icon: 'refresh', action: () => mail.syncFolderList(acc).then(() => mail.refreshCounts(acc)).catch(errToast) },
         acc.type !== 'pop3' && { label: 'Ny mapp…', icon: 'plus', action: async () => { const n = await promptDlg('Namn på ny mapp:'); if (n) mail.createFolder(acc, n).catch(errToast); } },
@@ -115,7 +117,7 @@ export function FolderTree({ compact }) {
         <Icon name="chevronDown" size={12} className="tw" />
         {s.showAccountColor ? <span class="acc-dot" style={{ background: acc.color || colorFor(acc.email) }} /> : null}
         <span class="ellipsis" style={{ flex: 1 }}>{acc.name || acc.email}</span>
-        {st.state === 'sync' ? <Icon name="refresh" size={12} className="spin" /> : st.state === 'error' ? <span class="err" title={st.error}>⚠</span> : null}
+        {st.state === 'error' ? <span class="err" title={st.error}>⚠</span> : st.state === 'sync' ? <Icon name="refresh" size={12} className="spin" /> : null}
       </div>,
     );
     if (closed) continue;
@@ -125,7 +127,7 @@ export function FolderTree({ compact }) {
       const cnt = folderCount(f, s);
       const nm = f.role && f.depth === 0 ? ROLE_NAMES[f.role] : f.role && isGmail(acc) ? ROLE_NAMES[f.role] : f.name;
       out.push(
-        <div class={'fitem' + (isSel(view) ? ' sel' : '') + (f.unseen ? ' unread' : '') + (f.noselect ? ' noselect' : '')} style={{ '--d': f.depth }} title={f.path}
+        <div role="button" class={'fitem' + (isSel(view) ? ' sel' : '') + (f.unseen ? ' unread' : '') + (f.noselect ? ' noselect' : '')} style={{ '--d': f.depth }} title={f.path}
           onClick={() => !f.noselect && setView(view)} onContextMenu={(e) => !f.noselect && folderMenu(e, acc, f)} {...(f.noselect ? {} : dropHandlers(acc, f.path))}>
           <Icon name={ROLE_ICON[f.role] || (isSel(view) ? 'folderOpen' : 'folder')} size={17} />
           <span class="nm">{nm}</span>
@@ -137,7 +139,7 @@ export function FolderTree({ compact }) {
     if (s.showLabels && isGmail(acc) && acc.labelList && acc.labelList.length) {
       for (const l of acc.labelList) {
         const view = { kind: 'label', accountId: acc.id, label: l };
-        out.push(<div class={'fitem' + (isSel(view) ? ' sel' : '')} style={{ '--d': 0 }} onClick={() => setView(view)}><span class="label-chip" style={{ background: colorFor(l) }} /><span class="nm">{l}</span></div>);
+        out.push(<div role="button" class={'fitem' + (isSel(view) ? ' sel' : '')} style={{ '--d': 0 }} onClick={() => setView(view)}><span class="label-chip" style={{ background: colorFor(l) }} /><span class="nm">{l}</span></div>);
       }
     }
   }
@@ -147,21 +149,44 @@ export function FolderTree({ compact }) {
   return <>{out}</>;
 }
 
+// Rad längst ner: när posten hämtades senast, eller vad som är fel
+export function SyncStatus() {
+  useApp('folders');
+  const accs = getAccounts().filter((a) => a.enabled);
+  if (!accs.length) return null;
+  const st = accs.map((a) => ({ a, ...(mail.status.get(a.id) || {}) }));
+  const errs = st.filter((x) => x.state === 'error');
+  const busy = app.checking || st.some((x) => x.state === 'sync');
+  const last = Math.max(0, ...st.map((x) => x.lastSync || 0));
+  const push = st.some((x) => x.push);
+  const text = errs.length ? `${errs.length === 1 ? errs[0].a.name || errs[0].a.email : errs.length + ' konton'} har problem` : busy ? 'Hämtar post…' : last ? `Hämtat ${new Date(last).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}` : 'Inte hämtat än';
+  const tip = errs.length ? errs.map((x) => (x.a.name || x.a.email) + ': ' + x.error).join('\n') : push ? 'Nya brev kommer in direkt när de skickas' : 'Hämta post (F5)';
+  return (
+    <button class={'syncst' + (errs.length ? ' err' : '')} title={tip} onClick={() => (errs.length ? openMenu({ preventDefault() {}, stopPropagation() {}, clientX: 20, clientY: window.innerHeight - 60 }, [
+      ...errs.flatMap((x) => [{ header: x.a.name || x.a.email }, { label: String(x.error || 'Okänt fel').slice(0, 90), icon: 'info', action: () => openDialog({ type: 'account', accountId: x.a.id }) }]),
+      '-', { label: 'Försök igen', icon: 'refresh', action: () => actions.checkMail() }], 'Problem med konton') : actions.checkMail())}>
+      <Icon name={errs.length ? 'info' : 'refresh'} size={15} className={busy && !errs.length ? 'spin' : ''} /><span>{text}</span>
+    </button>
+  );
+}
+
 export function Sidebar({ style }) {
   const e = app.eff;
+  const modern = e && e.shell === 'modern';
   return (
     <div class="pane sidebar" style={style}>
-      <div class="side-tools">
-        <span class="muted">Mappar</span>
-        <button class="iconbtn" title="Bara ikoner" onClick={() => setSidebarMode('rail')}><Icon name="chevronRight" size={14} className="flipx" /></button>
-        <button class="iconbtn" title="Dölj mappfältet" onClick={() => setSidebarMode('hidden')}><Icon name="close" size={14} /></button>
-      </div>
-      <FolderTree />
-      {e && e.themeObj.outlookBar ? (
-        <div class="outlookbar" style={{ marginTop: 'auto' }}>
-          <button class="sel"><Icon name="mail" />E-post</button>
+      {modern ? (
+        <div class="side-top"><button class="compose" onClick={() => openComposer(newDraft())} title={`Nytt brev (${MOD}N)`}><Icon name="compose" size={18} />Nytt brev</button></div>
+      ) : (
+        <div class="side-tools">
+          <span class="muted">Mappar</span>
+          <button class="iconbtn" title="Bara ikoner" onClick={() => setSidebarMode('rail')}><Icon name="chevronRight" size={14} className="flipx" /></button>
+          <button class="iconbtn" title="Dölj mappfältet" onClick={() => setSidebarMode('hidden')}><Icon name="close" size={14} /></button>
         </div>
-      ) : null}
+      )}
+      <nav class="side-scroll"><FolderTree /></nav>
+      {modern ? <div class="side-foot"><SyncStatus /></div> : null}
+      {e && e.themeObj.outlookBar ? <div class="outlookbar"><button class="sel"><Icon name="mail" />E-post</button></div> : null}
     </div>
   );
 }
@@ -172,7 +197,7 @@ export function sidebarMode() {
   if (s.sidebarAutoHide && app.view && app.view.kind === 'unified' && app.view.role === 'inbox') return 'hidden';
   return s.sidebarMode || 'full';
 }
-export function setSidebarMode(mode) { setSettings({ sidebarMode: mode, ...(mode !== 'hidden' ? {} : {}) }); bump(); }
+export function setSidebarMode(mode) { setSettings({ sidebarMode: mode }); bump(); }
 export function cycleSidebar() {
   const m = getSettings().sidebarMode || 'full';
   setSidebarMode(m === 'full' ? 'rail' : m === 'rail' ? 'hidden' : 'full');
@@ -185,6 +210,8 @@ function accountInitials(acc) {
 
 // Smal list med ikoner: översikten och ett runt märke per konto (klick visar kontots mappar)
 export function SideRail() {
+  useApp('folders', 'ui');
+  const modern = app.eff && app.eff.shell === 'modern';
   const s = getSettings();
   const v = app.view;
   const accounts = getAccounts();
@@ -205,7 +232,7 @@ export function SideRail() {
   };
   return (
     <div class="pane siderail">
-      <button class="rbtn" title="Visa mappfältet" onClick={() => setSidebarMode('full')}><Icon name="menu" size={18} /></button>
+      {modern ? <button class="rbtn compose" title={`Nytt brev (${MOD}N)`} onClick={() => openComposer(newDraft())}><Icon name="compose" size={18} /></button> : <button class="rbtn" title="Visa mappfältet" onClick={() => setSidebarMode('full')}><Icon name="menu" size={18} /></button>}
       <button class={'rbtn' + (anySync ? ' busy' : '')} title="Hämta post (F5)" onClick={() => actions.checkMail()}><Icon name="refresh" size={18} className={anySync ? 'spin' : ''} /></button>
       <div class="rsep" />
       {smart.map(([role, name, icon]) => {

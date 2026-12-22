@@ -18,7 +18,7 @@
 :is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar .tbtn:hover:not(:disabled) { background: transparent; box-shadow: inset -1px -1px var(--lo), inset 1px 1px var(--hi); border: 0; }
 :is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar .tbtn:active:not(:disabled) { box-shadow: inset 1px 1px var(--lo), inset -1px -1px var(--hi); }
 :is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar .tsep { width: 2px; background: transparent; box-shadow: inset 1px 0 var(--lo), inset -1px 0 var(--hi); }
-:is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar .search input,
+:is(.chrome-win95, .chrome-win31, .chrome-netscape) .toolbar .searchbox input,
 :is(.chrome-win95, .chrome-win31, .chrome-netscape) input[type=text], :is(.chrome-win95, .chrome-win31, .chrome-netscape) input[type=number], :is(.chrome-win95, .chrome-win31, .chrome-netscape) input[type=password], :is(.chrome-win95, .chrome-win31, .chrome-netscape) select { border-radius: 0 !important; border: 0 !important; box-shadow: var(--bev-in) !important; background: #fff; color: #000; }
 :is(.chrome-win95, .chrome-win31, .chrome-netscape) .main { margin: 2px 3px 0; gap: 2px; }
 :is(.chrome-win95, .chrome-win31, .chrome-netscape) .sidebar, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .listpane, :is(.chrome-win95, .chrome-win31, .chrome-netscape) .readpane { box-shadow: var(--bev-in); border: 0; padding: 2px; }
@@ -140,7 +140,7 @@
 .chrome-macmodern .mrow.sel::after { display: none; }
 .chrome-macmodern .listpane, .chrome-macmodern .sidebar { border-right-color: color-mix(in srgb, var(--border) 70%, transparent); }
 .chrome-macmodern .toolbar { border-bottom: 0; }
-.chrome-macmodern .toolbar .search input { border-radius: 7px; background: color-mix(in srgb, var(--fg) 6%, transparent); border-color: transparent; }
+.chrome-macmodern .toolbar .searchbox input { border-radius: 7px; background: color-mix(in srgb, var(--fg) 6%, transparent); border-color: transparent; }
 
 .chrome-yosemite .titlebar .ttl { font-weight: 400; font-family: "Helvetica Neue", Helvetica, sans-serif; }
 .chrome-yosemite .toolbar .tbtn { border: 1px solid #c3c3c3; background: linear-gradient(#ffffff, #f1f1f1); border-radius: 4px; padding: 3px 9px; margin-right: 2px; }
@@ -163,7 +163,7 @@
 .chrome-metal .main { margin: 0 8px 4px; gap: 6px; }
 .chrome-metal .sidebar, .chrome-metal .listpane, .chrome-metal .readpane { border: 1px solid #6e6e6e; border-radius: 0; }
 .chrome-metal .statusbar { background: transparent; border: 0; }
-.chrome-metal .toolbar .search input { border-radius: 12px; }
+.chrome-metal .toolbar .searchbox input { border-radius: 12px; }
 
 /* ---------- GTK2 (Clearlooks) / Adwaita ---------- */
 .chrome-gtk2 .titlebar { height: 26px; }

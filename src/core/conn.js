@@ -12,7 +12,7 @@ export class Conn {
     this.waiter = null;
     this.closed = false;
     this.closeErr = null;
-    this.timeoutMs = 60000;
+    this.timeoutMs = 45000;
     this.log = null; // valfri loggfunktion
   }
 
@@ -81,7 +81,8 @@ export class Conn {
 
   async readLine() {
     const l = utf8(await this.readLineBytes());
-    if (this.log) this.log('S: ' + l);
+    // FETCH-rader loggas inte: en stor brevlåda ger tiotusentals och tränger undan allt annat
+    if (this.log && !/^\* \d+ FETCH/.test(l)) this.log('S: ' + l);
     return l;
   }
 

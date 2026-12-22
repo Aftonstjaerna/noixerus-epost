@@ -32,10 +32,10 @@ export const DEFAULTS = {
   menubar: 'auto',            // auto | on | off
   statusbar: 'auto',
   windowFrame: 'custom',      // custom | system
-  folderWidth: 230,
+  folderWidth: 240,
   sidebarMode: 'full',        // dator: 'full' (mappar), 'rail' (bara ikoner) eller 'hidden'
   sidebarAutoHide: false,     // dölj mappfältet helt när Alla inkorgar visas
-  listWidth: 380,
+  listWidth: 400,
   previewHeight: 55,          // procent av höjden i klassisk layout
   density: 'normal',          // compact | normal | roomy
   snippetLines: 2,
@@ -45,6 +45,7 @@ export const DEFAULTS = {
   colWidths: {},
   dateFormat: 'smart',        // smart | short | long | iso | relative
   threads: false,
+  groupDates: true,           // rubriker i listan: Idag, Igår, Förra veckan …
   sortBy: 'date',
   sortDir: 'desc',
   zoom: 100,
@@ -150,6 +151,8 @@ export function effective(s = settings, mobile = false) {
   }
   e.showMenubar = s.menubar === 'on' || (s.menubar === 'auto' && !!t.menubar);
   e.showStatusbar = s.statusbar === 'on' || (s.statusbar === 'auto' && !!t.statusbar);
+  // Moderna teman får det nya skalet med en samlad topprad. Klassiska teman behåller titelrad, menyrad och verktygsfält.
+  e.shell = !mobile && e.toolbar === 'icons' && !e.showMenubar && ['three', 'wide', 'list', 'classic'].includes(e.layout) && !/^(win|netscape|crt|office|web|aqua|metal|gtk|adwaita)/.test(t.chrome) ? 'modern' : 'classic';
   if (mobile) { e.layout = 'mobile'; e.showMenubar = false; if (e.listStyle === 'table') e.listStyle = 'twoline'; }
   return e;
 }

@@ -70,8 +70,8 @@ const XP = {
 
 export const THEMES = [
   // ---------------- Noixerus (moderna standard) ----------------
-  { id: 'noix-ljus', name: 'Noixerus Ljus', group: 'Noixerus', chrome: 'modern', layout: 'three', listStyle: 'cards', toolbar: 'icons', vars: { ...BASE_LIGHT } },
-  { id: 'noix-mork', name: 'Noixerus Mörk', group: 'Noixerus', chrome: 'modern', layout: 'three', listStyle: 'cards', toolbar: 'icons', dark: true, vars: { ...BASE_DARK } },
+  { id: 'noix-ljus', name: 'Noixerus Ljus', group: 'Noixerus', chrome: 'modern', layout: 'three', listStyle: 'cards', toolbar: 'icons', vars: { ...BASE_LIGHT, bg: '#eef0f6', side: '#eef0f6', tb: '#eef0f6', title: '#eef0f6', titleIn: '#f2f4f8', fg: '#1b1f2a', listFg: '#1b1f2a', readFg: '#1b1f2a', muted: '#667085', border: '#dde1ea', accent: '#3559e0', link: '#3559e0', sel: '#3559e0', sideSel: '#d9e0fb', sideSelFg: '#1f3798', hover: '#f5f6fa', unread: '#0d1220', pill: '#e1e5ee' } },
+  { id: 'noix-mork', name: 'Noixerus Mörk', group: 'Noixerus', chrome: 'modern', layout: 'three', listStyle: 'cards', toolbar: 'icons', dark: true, vars: { ...BASE_DARK, bg: '#11131a', side: '#11131a', tb: '#11131a', title: '#11131a', titleIn: '#11131a', list: '#191c25', listAlt: '#191c25', read: '#191c25', hdr: '#191c25', border: '#2a2f3c', muted: '#98a1b3', accent: '#8ea6ff', accentFg: '#0c1330', link: '#a9bbff', sideSel: '#28325a', sideSelFg: '#e3e9ff', hover: '#20242f', menu: '#222633', btn: '#222633', btnBorder: '#363c4c', input: '#141720', pill: '#222633' } },
 
   // ---------------- Apple Mail ----------------
   { id: 'apple-sonoma', name: 'Apple Mail – macOS Sonoma', group: 'Apple Mail', chrome: 'macmodern', layout: 'three', listStyle: 'cards', toolbar: 'icons', menubar: false,

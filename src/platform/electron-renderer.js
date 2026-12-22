@@ -1,4 +1,4 @@
-// Plattformsadapter för Electron (Windows/macOS) – pratar med preload.cjs
+// Plattformsadapter för Electron (Windows, macOS och Linux) – pratar med preload.cjs
 export function electronPlatform() {
   const N = window.noixNative;
   const rawFor = (id) => {
@@ -15,10 +15,13 @@ export function electronPlatform() {
     };
   };
   const p = {
-    name: navigator.platform.includes('Mac') ? 'macOS' : 'Windows',
+    name: navigator.platform.includes('Mac') ? 'macOS' : navigator.platform.includes('Linux') ? 'Linux' : 'Windows',
     deviceName: navigator.platform.includes('Mac') ? 'Mac' : 'PC',
     net: {
-      async connect(opts) { const id = await N.connect(opts); return rawFor(id); },
+      async connect(opts) {
+        try { return rawFor(await N.connect(opts)); }
+        catch (e) { throw new Error(String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); }
+      },
       async listen(opts) {
         const { sid, port } = await N.listen(opts);
         let cb = () => {};

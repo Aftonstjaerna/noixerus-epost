@@ -1,4 +1,4 @@
-# Noixerus E-post 0.10.7
+# Noixerus E-post 0.11.0
 
 Ett e-postprogram för **Windows 11**, **macOS (Apple Silicon)** och **Android**. Det gör bara e-post: inga kalendrar och inga chattar.
 
@@ -108,6 +108,14 @@ Det enklaste sättet att få alla tre plattformarna är att lägga projektet i e
 - **0.5** (2026-12-05): blixtsnabb öppning av brev – egen snabb serveranslutning som aldrig väntar på synk/indexering, förhämtning av brevet man pekar på och grannbreven, brev hålls tolkade i minnet, inget omladdning när brevet markeras som läst.
 - **0.6** (2026-12-05): ny enkel skrivvy på mobilen (ikoner för bifoga/skicka, Kopia/Dold bakom en pil, formateringsrad bara när man skriver), inget hamnar längre bakom kamerahålet, statusraden kan döljas automatiskt när man skrollar (standard), alltid döljas eller alltid synas, valbart att använda ytan bakom kameran.
 - **0.7** (2026-12-05): Windows – rätt ikon i aktivitetsfältet och dockor (varje fönster bär sin ikon, sitt namn och startkommando), även för den portabla versionen.
+- **0.11.0** (2026-12-22): Stor omgörning.
+  - Nytt utseende på alla plattformar: samlad topprad med sök, lista och brev som egna ytor, datumrubriker, snabbfilter (Olästa, Flaggade, Bilagor), snabbknappar på raderna och Ångra när brev tas bort eller flyttas.
+  - Mobil: rad med flikar längst ner, svarsknappar inom räckhåll, menyer som ark nerifrån, och listan behåller sin plats när man läst ett brev.
+  - Nya brev kommer in direkt (IMAP IDLE) i stället för bara vid nästa kontroll.
+  - Rättat: brev som blev "(okänd) / (inget ämne)" efter läsning. Redan förstörda brev lagas automatiskt.
+  - Rättat: listan kunde stanna vid gamla brev tills programmet startades om.
+  - Rättat: POP3-brev och lokala utkast syntes inte i listan. Bakåtknappen fungerar när man skriver brev på Android.
+  - Snabbare: öppnade brev går före bakgrundshämtning, synken läser inte längre hela brevlådan, och fönstret visas innan databasen är uppgraderad.
 - **0.10.7** (2026-12-18): Brev öppnas snabbare. Innehållet får rätt höjd direkt i stället för att vänta på att alla bilder laddats.
 - **0.10.6** (2026-12-16): Linux-version som AppImage (testad för CachyOS). Den uppdaterar sig själv. Synken loggar nu vad den hittar, försöker igen efter fel (1, 2, 3 och 5 minuter) och en vakthund synkar konton som inte synkats på länge (t.ex. efter sömn).
 - **0.10.51** (2026-12-08): Cmd-Q avslutar nu programmet på Mac. Genvägen "Markera som läst" använder inte längre Cmd-Q på Mac.

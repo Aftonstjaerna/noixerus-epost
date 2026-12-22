@@ -102,3 +102,17 @@ export function threadify(msgs) {
   }
   return [...groups.values()];
 }
+
+// Rubrik för datumgruppen ett brev hör till i listan
+export function dayGroup(ts, now = new Date()) {
+  const d = new Date(ts);
+  const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (ts >= day0) return 'Idag';
+  if (ts >= day0 - 864e5) return 'Igår';
+  const monday = day0 - ((now.getDay() + 6) % 7) * 864e5;
+  if (ts >= monday) return 'Tidigare i veckan';
+  if (ts >= monday - 7 * 864e5) return 'Förra veckan';
+  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) return 'Tidigare i månaden';
+  const L = ['Januari', 'Februari', 'Mars', 'April', 'Maj', 'Juni', 'Juli', 'Augusti', 'September', 'Oktober', 'November', 'December'];
+  return L[d.getMonth()] + (d.getFullYear() === now.getFullYear() ? '' : ' ' + d.getFullYear());
+}

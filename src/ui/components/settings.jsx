@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from '../icons.jsx';
 import { app, bump, closeDialog, openDialog, toast, errToast, confirmDlg, refreshList, setSetting } from '../state.js';
 import { getSettings, setSettings, resetSettings, replaceSettings, COLUMNS, DEFAULTS } from '../settings.js';
@@ -14,7 +14,7 @@ import { colorFor } from '../util.js';
 import { VERSION } from '../version.js';
 
 const PAGES = [
-  ['tema', 'Teman', 'palette'], ['layout', 'Layout & fönster', 'layout'], ['typsnitt', 'Typsnitt & storlek', 'type'],
+  ['tema', 'Teman', 'palette'], ['utseende', 'Färg och rörelse', 'sparkle'], ['layout', 'Layout & fönster', 'layout'], ['typsnitt', 'Typsnitt & storlek', 'type'],
   ['mappar', 'Mappar & etiketter', 'folder'], ['lista', 'Meddelandelistan', 'columns'], ['lasa', 'Läsa brev', 'eye'],
   ['skriva', 'Skriva brev', 'compose'], ['konton', 'Konton', 'user'], ['synk', 'Synka mellan enheter', 'sync'],
   ['avancerat', 'Avancerat', 'settings'], ['om', 'Om Noixerus E-post', 'info'],
@@ -58,24 +58,36 @@ export function ThemePreview({ t }) {
 
 function ThemePage({ s, onSet }) {
   const [group, setGroup] = useState('Alla');
-  const groups = ['Alla', 'Favoriter', ...THEME_GROUPS];
-  const list = THEMES.filter((t) => group === 'Alla' || (group === 'Favoriter' ? s.favorites.includes(t.id) : t.group === group));
+  const [q, setQ] = useState('');
+  const [n, setN] = useState(24);
+  const more = useRef();
+  const groups = ['Alla', 'Favoriter', 'Ljusa', 'Mörka', ...THEME_GROUPS];
+  const ql = q.trim().toLowerCase();
+  const list = useMemo(() => {
+    const l = THEMES.filter((t) => (group === 'Alla' || (group === 'Favoriter' ? s.favorites.includes(t.id) : group === 'Ljusa' ? !t.dark : group === 'Mörka' ? t.dark : t.group === group)) && (!ql || (t.name + ' ' + t.group).toLowerCase().includes(ql)));
+    // det valda temat först, så att man ser var man är
+    const i = l.findIndex((t) => t.id === s.theme);
+    if (i > 0 && !ql) l.unshift(l.splice(i, 1)[0]);
+    return l;
+  }, [group, ql, s.favorites]);
+  useEffect(() => setN(24), [group, ql]);
+  // Fler teman ritas först när man skrollar dit
+  useEffect(() => {
+    if (!more.current) return;
+    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) setN((x) => x + 24); }, { rootMargin: '400px' });
+    io.observe(more.current);
+    return () => io.disconnect();
+  }, [list, n]);
   return (
     <>
-      <h3>Överraska mig</h3>
-      <Row label="Byt till ett slumpvis tema varje gång programmet startar" help={s.lastSurprise ? 'Senast blev det: ' + themeById(s.lastSurprise).name : null}><Tog k="surprise" s={s} onSet={onSet} /></Row>
-      {s.surprise ? <Row label="Välj bland"><Sel k="surprisePool" s={s} onSet={onSet} opts={[['alla', 'Alla teman'], ['favoriter', 'Mina favoriter (stjärnmärkta)'], ['retro', 'Bara klassiska (Outlook, Eudora, Pegasus …)'], ['moderna', 'Bara moderna'], ['ljusa', 'Bara ljusa'], ['morka', 'Bara mörka']]} /></Row> : null}
-      <Row label="Låt temat bestämma layout, listutseende och verktygsfält" help="Stäng av för att alltid använda dina egna val under Layout & fönster."><Tog k="themeLayout" s={s} onSet={onSet} /></Row>
-      <Row label="Mjuka animationer" help="Övergångar när brev öppnas, menyer visas och teman byts."><Sel k="motion" s={s} onSet={onSet} opts={[['full', 'På'], ['off', 'Av']]} /></Row>
-      <Row label="Modern finish även på klassiska teman" help="Rundade hörn, mjuka skuggor och smala rullister – färgerna och stilen behålls."><Tog k="modernize" s={s} onSet={onSet} /></Row>
-      <Row label="Egen accentfärg" help="Lämna tom för temats färg."><span class="row"><input type="color" value={s.accent || '#2563eb'} onInput={(e) => onSet({ accent: e.target.value })} />{s.accent ? <button class="btn small" onClick={() => onSet({ accent: '' })}>Återställ</button> : null}</span></Row>
-      <h3>Teman ({THEMES.length} st)</h3>
-      <div class="row" style={{ flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
-        {groups.map((g) => <button class={'btn small' + (g === group ? ' primary' : '')} onClick={() => setGroup(g)}>{g}</button>)}
+      <div class="theme-find">
+        <input type="search" placeholder={`Sök bland ${THEMES.length} teman`} value={q} onInput={(e) => setQ(e.target.value)} />
+        <select value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Temagrupp">{groups.map((g) => <option>{g}</option>)}</select>
+        <button class="btn" title="Slumpa ett tema" onClick={() => onSet({ theme: THEMES[Math.floor(Math.random() * THEMES.length)].id })}><Icon name="sparkle" size={16} />{app.mobile ? null : 'Slumpa'}</button>
       </div>
       <div class="theme-grid">
-        {list.map((t) => (
-          <div class={'theme-card' + (s.theme === t.id ? ' sel' : '')} onClick={() => onSet({ theme: t.id })} title={t.name}>
+        {list.slice(0, n).map((t) => (
+          <div key={t.id} class={'theme-card' + (s.theme === t.id ? ' sel' : '')} onClick={() => onSet({ theme: t.id })} title={t.name}>
             <ThemePreview t={t} />
             <div class="tn"><span>{t.name}</span>
               <button class={'fav' + (s.favorites.includes(t.id) ? ' on' : '')} title="Favorit" onClick={(e) => { e.stopPropagation(); onSet({ favorites: s.favorites.includes(t.id) ? s.favorites.filter((x) => x !== t.id) : [...s.favorites, t.id] }); }}>
@@ -84,8 +96,23 @@ function ThemePage({ s, onSet }) {
             </div>
           </div>
         ))}
-        {!list.length ? <div class="muted">Inga teman här än – klicka på stjärnan på ett tema för att göra det till favorit.</div> : null}
       </div>
+      {!list.length ? <div class="list-empty">{group === 'Favoriter' && !ql ? 'Inga favoriter än. Klicka på stjärnan på ett tema.' : 'Inget tema matchar.'}</div> : null}
+      {n < list.length ? <div ref={more} style={{ height: '1px' }} /> : null}
+    </>
+  );
+}
+
+function LookPage({ s, onSet }) {
+  return (
+    <>
+      <h3>Temat</h3>
+      <Row label="Byt till ett slumpvis tema varje gång programmet startar" help={s.lastSurprise ? 'Senast blev det: ' + themeById(s.lastSurprise).name : null}><Tog k="surprise" s={s} onSet={onSet} /></Row>
+      {s.surprise ? <Row label="Välj bland"><Sel k="surprisePool" s={s} onSet={onSet} opts={[['alla', 'Alla teman'], ['favoriter', 'Mina favoriter (stjärnmärkta)'], ['retro', 'Bara klassiska (Outlook, Eudora, Pegasus …)'], ['moderna', 'Bara moderna'], ['ljusa', 'Bara ljusa'], ['morka', 'Bara mörka']]} /></Row> : null}
+      <Row label="Låt temat bestämma layout, listutseende och verktygsfält" help="Stäng av för att alltid använda dina egna val under Layout & fönster."><Tog k="themeLayout" s={s} onSet={onSet} /></Row>
+      <Row label="Mjuka animationer" help="Övergångar när brev öppnas, menyer visas och teman byts."><Sel k="motion" s={s} onSet={onSet} opts={[['full', 'På'], ['off', 'Av']]} /></Row>
+      <Row label="Modern finish även på klassiska teman" help="Rundade hörn, mjuka skuggor och smala rullister – färgerna och stilen behålls."><Tog k="modernize" s={s} onSet={onSet} /></Row>
+      <Row label="Egen accentfärg" help="Lämna tom för temats färg."><span class="row"><input type="color" value={s.accent || '#2563eb'} onInput={(e) => onSet({ accent: e.target.value })} />{s.accent ? <button class="btn small" onClick={() => onSet({ accent: '' })}>Återställ</button> : null}</span></Row>
     </>
   );
 }
@@ -425,7 +452,9 @@ export function SettingsDialog({ page: initial }) {
   const [page, setPage] = useState(initial || (app.mobile ? null : 'tema'));
   const s = getSettings();
   const onSet = (p) => setSetting(p);
-  const P = { tema: ThemePage, layout: LayoutPage, typsnitt: FontPage, mappar: FolderPage, lista: ListPage, lasa: ReadPage, skriva: WritePage, konton: AccountsPage, avancerat: AdvancedPage, om: AboutPage }[page];
+  // bakåtknappen på Android går tillbaka till listan med sidor
+  if (app.dialog) app.dialog.back = app.mobile && page && !initial ? () => setPage(null) : null;
+  const P = { tema: ThemePage, utseende: LookPage, layout: LayoutPage, typsnitt: FontPage, mappar: FolderPage, lista: ListPage, lasa: ReadPage, skriva: WritePage, konton: AccountsPage, avancerat: AdvancedPage, om: AboutPage }[page];
   return (
     <div class="overlay"><div class="dialog">
       <div class="dhead">
@@ -435,7 +464,7 @@ export function SettingsDialog({ page: initial }) {
       </div>
       <div class={'settings' + (page ? ' has-page' : '')} style={{ flex: 1, minHeight: 0 }}>
         <nav>{PAGES.map(([id, label, icon]) => <div class={page === id ? 'sel' : ''} onClick={() => (id === 'synk' ? openDialog({ type: 'sync' }) : setPage(id))}><Icon name={icon} size={17} />{label}</div>)}</nav>
-        <div class="spage">{P ? <P s={s} onSet={onSet} /> : null}</div>
+        <div class="spage" key={page}>{P ? <P s={s} onSet={onSet} /> : null}</div>
       </div>
     </div></div>
   );

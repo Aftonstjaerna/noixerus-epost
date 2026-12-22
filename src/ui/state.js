@@ -1,23 +1,27 @@
-// Global appstatus + åtgärder som komponenterna anropar.
+// Appens tillstånd och de åtgärder som komponenterna anropar.
+// Ändringar meddelas per ämne ('list', 'folders', 'read', 'ui') så att bara berörda delar ritas om.
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { mail, ROLE_NAMES } from '../core/mail.js';
-import { store } from '../core/store.js';
+import { store, boxKey } from '../core/store.js';
 import { getAccounts, getAccount, isGmail } from '../core/accounts.js';
-import { parseQuery, matches, highlightTerms } from '../core/search.js';
+import { parseQuery, highlightTerms } from '../core/search.js';
 import { searchIndex, setSearchContext } from '../core/searchclient.js';
-import { boxKey } from '../core/store.js';
 import { platform } from '../core/platform.js';
 import { getSettings, setSettings } from './settings.js';
 import { threadify, normSubject } from './util.js';
 
+const PAGE = 300;
+
 export const app = {
-  limit: 300,       // hur många brev per mapp som hämtas i listan (ökas vid scroll)
-  hasMore: false,   // finns fler brev att visa i den här vyn
+  ready: false,      // databasen är öppnad och första listan läst
   view: { kind: 'unified', role: 'inbox' },
-  messages: [],      // poster i aktuell vy (sorterade, ev. trådade)
-  rows: [],          // rader som visas (trådar => första meddelandet + _thread)
+  filter: null,      // snabbfilter i listan: null | 'unread' | 'flagged' | 'att'
+  limit: PAGE,       // hur många brev per mapp som läses in (ökas när man skrollar)
+  hasMore: false,
+  messages: [],      // brev i aktuell vy, sorterade
+  rows: [],          // rader som visas (trådar => senaste brevet + _thread)
   selected: new Set(),
-  focus: null,       // nyckel
+  focus: null,
   anchor: null,
   openKey: null,
   query: '',
@@ -26,40 +30,49 @@ export const app = {
   searching: false,
   searchInfo: null,
   hl: null,
-  loading: false,
   dialog: null,
   toasts: [],
-  composers: [],     // inline/MDI-skrivfönster
-  mdi: [],           // inre fönster i MDI-layout
+  composers: [],
+  mdi: [],
   mobileScreen: 'list',
   drawer: false,
   menu: null,        // {x, y, items}
   mobile: false,
-  multi: false,     // flerval på mobil (långt tryck)
-  v: 0,
+  multi: false,      // flerval på mobil (långt tryck)
 };
 
+// ---------- Prenumerationer ----------
 const subs = new Set();
-export function bump() { app.v++; for (const f of subs) f(app.v); }
-export function useApp() {
+let dirty = null;
+export function bump(...topics) {
+  if (!dirty) { dirty = new Set(); queueMicrotask(flush); }
+  if (!topics.length) dirty.add('*');
+  for (const t of topics) dirty.add(t);
+}
+function flush() {
+  const d = dirty; dirty = null;
+  for (const s of [...subs]) if (d.has('*') || !s.topics.length || s.topics.some((t) => d.has(t))) s.fn();
+}
+export function useApp(...topics) {
   const [, set] = useState(0);
-  const seen = app.v;
   useLayoutEffect(() => {
-    const f = (v) => set(v);
-    subs.add(f);
-    if (app.v !== seen) set(app.v);
-    return () => subs.delete(f);
+    const s = { topics, fn: () => set((n) => n + 1) };
+    subs.add(s);
+    return () => subs.delete(s);
   }, []);
   return app;
 }
 
 // ---------- Meddelanden ----------
 let toastId = 0;
+export function dropToast(id) { app.toasts = app.toasts.filter((x) => x.id !== id); bump('toast'); }
 export function toast(text, opts = {}) {
+  // samma fel ska inte staplas på hög
+  if (app.toasts.some((t) => t.text === text)) return;
   const t = { id: ++toastId, text, err: !!opts.err, action: opts.action };
-  app.toasts = [...app.toasts, t];
-  bump();
-  setTimeout(() => { app.toasts = app.toasts.filter((x) => x.id !== t.id); bump(); }, opts.ms || (opts.err ? 7000 : 3500));
+  app.toasts = [...app.toasts.slice(-2), t];
+  bump('toast');
+  setTimeout(() => dropToast(t.id), opts.ms || (opts.err || opts.action ? 7000 : 3000));
 }
 export const errToast = (e) => toast(e && e.message ? e.message : String(e), { err: true });
 
@@ -83,49 +96,45 @@ export function viewTitle(v = app.view) {
 
 const EXCLUDE = new Set(['trash', 'junk']);
 
-// Sidvis hämtning gäller när listan är sorterad på datum, nyast först. Då räcker de senaste breven.
+// De senaste breven räcker när listan är sorterad på datum med nyast först. POP3 saknar stigande nummer.
 function pagedView() {
   const s = getSettings();
   return (s.sortBy || 'date') === 'date' && s.sortDir !== 'asc';
 }
+const readBox = (acc, path, limit) => (pagedView() && acc.type !== 'pop3' ? store.getBoxTop(acc.id, path, limit) : store.getBox(acc.id, path));
+const skipBoxes = (acc, roles) => new Set(mail.getFolders(acc.id).filter((f) => roles.includes(f.role)).map((f) => boxKey(acc.id, f.path)));
 
-async function loadMessages(v, limit) {
-  const accs = getAccounts().filter((a) => a.enabled);
-  const paged = pagedView();
-  if (v.kind === 'folder') return paged ? store.getBoxTop(v.accountId, v.path, limit) : store.getBox(v.accountId, v.path);
-  if (v.kind === 'label') {
-    const all = await store.getAccountMessages(v.accountId);
-    return dedupe(all.filter((m) => (m.labels || []).includes(v.label)));
-  }
-  if (v.kind === 'unified') {
-    const s = getSettings();
-    const useAccs = accs.filter((a) => a.unified !== false);
-    if (['inbox', 'drafts', 'sent', 'all'].includes(v.role)) {
-      const out = [];
-      for (const a of useAccs) {
-        const f = mail.folderByRole(a, v.role === 'all' ? 'inbox' : v.role);
-        if (v.role === 'all') { out.push(...(await store.getAccountMessages(a.id)).filter((m) => !isRole(a, m.folder, EXCLUDE))); continue; }
-        if (f) out.push(...(await (paged ? store.getBoxTop(a.id, f.path, limit) : store.getBox(a.id, f.path))));
-      }
-      return v.role === 'all' ? dedupe(out) : out;
-    }
-    const out = [];
-    for (const a of useAccs) {
-      const all = await store.getAccountMessages(a.id);
-      for (const m of all) {
-        if (isRole(a, m.folder, new Set(['trash', 'junk', 'sent', 'drafts']))) continue;
-        if (v.role === 'unread' && !m.flags.includes('\\Seen')) out.push(m);
-        if (v.role === 'flagged' && m.flags.includes('\\Flagged')) out.push(m);
-      }
-    }
-    return dedupe(out);
-  }
-  return [];
+// Mapparna som ingår i en vy: [[konto, sökväg], ...]
+function viewBoxes(v) {
+  if (v.kind === 'folder') { const a = getAccount(v.accountId); return a ? [[a, v.path]] : []; }
+  const accs = getAccounts().filter((a) => a.enabled && a.unified !== false);
+  if (v.role === 'all') return accs.flatMap((a) => {
+    const fs = mail.getFolders(a.id).filter((f) => !f.noselect && !EXCLUDE.has(f.role));
+    const all = fs.find((f) => f.role === 'all');
+    return (all ? [all] : fs).map((f) => [a, f.path]);
+  });
+  return accs.map((a) => [a, mail.folderByRole(a, v.role)]).filter(([, f]) => f).map(([a, f]) => [a, f.path]);
 }
 
-function isRole(acc, path, roles) {
-  const f = mail.getFolders(acc.id).find((x) => x.path === path);
-  return !!(f && roles.has(f.role));
+async function loadMessages(v, limit, filter) {
+  if (v.kind === 'label') return dedupe((await store.getAccountMessages(v.accountId)).filter((m) => (m.labels || []).includes(v.label)));
+  if (v.kind === 'unified' && (v.role === 'unread' || v.role === 'flagged')) {
+    const out = [];
+    for (const a of getAccounts().filter((x) => x.enabled && x.unified !== false)) out.push(...await store.marked(a.id, v.role === 'unread' ? 'u' : 'f', skipBoxes(a, ['trash', 'junk', 'sent', 'drafts'])));
+    return dedupe(out);
+  }
+  const boxes = viewBoxes(v);
+  let lists;
+  if (filter === 'unread' || filter === 'flagged') {
+    // hela mappen, inte bara det som råkar vara inläst
+    const k = filter === 'unread' ? 'u' : 'f';
+    lists = await Promise.all(boxes.map(async ([a, p]) => (await store.getMany((await store.boxMarks(a.id, p)).filter((x) => x[k]).map((x) => x.key))).filter(Boolean)));
+  } else {
+    lists = await Promise.all(boxes.map(([a, p]) => readBox(a, p, limit)));
+    app.hasMore = pagedView() && lists.some((l) => l.length >= limit);
+  }
+  const out = lists.flat();
+  return v.role === 'all' ? dedupe(out) : out;
 }
 
 // Gmail visar samma brev i flera mappar – visa bara ett
@@ -157,7 +166,6 @@ function sortList(list) {
   return list.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || (b.date - a.date); });
 }
 
-let loadSeq = 0;
 // Vilka brevlådor en sökning i aktuell vy omfattar
 function searchScope(v) {
   if (app.searchAll) return null;
@@ -191,23 +199,21 @@ function pushSearchContext() {
   if (j !== lastCtxJson) { lastCtxJson = j; setSearchContext({ accounts, folders }); }
 }
 
+let loadSeq = 0;
 let serverTimer = null;
-// Efter att ett brev lästs eller stjärnmärkts behövs bara listan läsas om i filtrerade vyer (olästa/flaggade)
-export function refreshAfterFlag() {
-  const v = app.view;
-  if (v.kind === 'unified' && (v.role === 'unread' || v.role === 'flagged')) return refreshList();
-  bump();
-}
+let prefetchTimer = null;
+const passes = (m, f) => !f || (f === 'unread' ? !m.flags.includes('\\Seen') : f === 'flagged' ? m.flags.includes('\\Flagged') : m.hasAtt);
 
 export async function refreshList() {
   const seq = ++loadSeq;
-  const v = app.view;
+  const v = app.view, filter = app.filter;
   let list;
   if (app.query) {
     pushSearchContext();
     const r = await searchIndex(app.query, searchScope(v), 1500, () => { if (seq === loadSeq) refreshList(); });
     if (seq !== loadSeq) return;
     list = r.results;
+    app.hasMore = false;
     app.searchInfo = { total: r.total, ms: r.ms, indexed: r.indexed, ready: r.ready };
     app.hl = highlightTerms(parseQuery(app.query));
     if (app.serverHits) {
@@ -222,35 +228,57 @@ export async function refreshList() {
     }
   } else {
     app.hl = null;
-    try { list = await loadMessages(v, app.limit); } catch (e) { list = []; }
+    app.hasMore = false;
+    try { list = await loadMessages(v, app.limit, filter); } catch (e) { console.error('Kunde inte läsa listan: ' + e.message); list = []; }
     if (seq !== loadSeq) return;
-    // sidvis: om vi fick fullt antal finns troligen fler brev
-    app.hasMore = pagedView() && (v.kind === 'folder' || ['inbox', 'drafts', 'sent'].includes(v.role)) && list.length >= app.limit;
   }
-  sortList(list);
+  if (filter) list = list.filter((m) => passes(m, filter));
+  // Brevet man läser stannar i listan även om det just blivit läst
+  const open = app.openKey && byKey.get(app.openKey);
+  if (open && !app.query && (filter || v.role === 'unread' || v.role === 'flagged') && !list.some((m) => m.key === open.key) && !gone.has(open.key)) list.push(open);
+  // Brev som är på väg bort (flyttas eller raderas) ska inte blinka till
+  if (gone.size) list = list.filter((m) => !gone.has(m.key));
+  setMessages(sortList(list));
+  app.ready = true;
+  bump('list');
+  clearTimeout(prefetchTimer);
+  if (!app.query) prefetchTimer = setTimeout(() => mail.prefetch(app.rows.slice(0, 8).map((r) => (r._thread ? r._thread[0] : r))), 900);
+}
+
+const byKey = new Map();   // nyckel -> brev i vyn
+const gone = new Set();    // brev som tagits bort ur listan men där servern inte svarat än
+
+function setMessages(list) {
   app.messages = list;
+  byKey.clear();
+  for (const m of list) byKey.set(m.key, m);
   if (getSettings().threads) {
-    const groups = threadify(list);
-    const rows = groups.map((g) => {
+    app.rows = sortList(threadify(list).map((g) => {
       g.sort((a, b) => b.date - a.date);
-      const head = g[0];
-      return { ...head, _thread: g.length > 1 ? g : null, _unreadInThread: g.some((m) => !m.flags.includes('\\Seen')) };
-    });
-    app.rows = sortList(rows);
+      return threadRow(g);
+    }));
   } else app.rows = list;
-  // behåll markering om möjligt
   const keys = new Set(app.rows.map((m) => m.key));
   app.selected = new Set([...app.selected].filter((k) => keys.has(k)));
-  bump();
-  // förhämta de översta breven i listan i bakgrunden så att de öppnas direkt
-  clearTimeout(prefetchTimer);
-  if (!app.query) prefetchTimer = setTimeout(() => {
-    const top = [];
-    for (const r of app.rows.slice(0, 12)) top.push(...(r._thread ? r._thread.slice(-2) : [r]));
-    mail.prefetch(top);
-  }, 700);
 }
-let prefetchTimer = null;
+const threadRow = (g) => ({ ...g[0], _thread: g.length > 1 ? g : null, _unread: g.some((m) => !m.flags.includes('\\Seen')) });
+
+// Uppdaterar enskilda brev i listan utan att läsa om den
+export function applyPatch(list) {
+  let hit = false;
+  const touched = new Set();
+  for (const { key, patch } of list) {
+    const m = byKey.get(key);
+    if (!m) continue;
+    hit = true;
+    Object.assign(m, patch);
+    m._v = (m._v || 0) + 1;
+    touched.add(key);
+  }
+  if (!hit) return;
+  if (getSettings().threads) app.rows = app.rows.map((r) => (r._thread ? (r._thread.some((m) => touched.has(m.key)) ? { ...threadRow(r._thread), _v: (r._v || 0) + 1 } : r) : touched.has(r.key) ? { ...byKey.get(r.key), _unread: r._unread && !byKey.get(r.key).flags.includes('\\Seen') } : r));
+  bump('list');
+}
 
 export async function setView(v, { keepSearch } = {}) {
   app.view = v;
@@ -259,26 +287,41 @@ export async function setView(v, { keepSearch } = {}) {
   app.multi = false;
   app.focus = null;
   app.openKey = null;
+  app.filter = null;
   app.mobileScreen = 'list';
   app.drawer = false;
-  app.limit = 300;
+  app.limit = PAGE;
+  app.scrollTop = true;
   localStorage.setItem('noix.lastView', JSON.stringify(v));
+  bump();
   await refreshList();
-  // synka mappen i bakgrunden
   if (v.kind === 'folder') {
     const acc = getAccount(v.accountId);
-    if (acc) mail.syncBox(acc, v.path).catch(() => {});
+    if (acc) mail.syncBox(acc, v.path, { prio: 6 }).catch(() => {});
   }
 }
 
-export function rowByKey(k) { return app.rows.find((m) => m.key === k) || app.messages.find((m) => m.key === k); }
+export function setFilter(f) {
+  app.filter = app.filter === f ? null : f;
+  app.limit = PAGE;
+  app.scrollTop = true;
+  bump('list');
+  return refreshList();
+}
+
+export function search(q) {
+  app.query = q.trim();
+  app.serverHits = null;
+  app.scrollTop = true;
+  bump('ui');
+  return refreshList();
+}
+
+export function rowByKey(k) { return app.rows.find((m) => m.key === k) || byKey.get(k); }
 export function selectedMessages() {
+  if (!app.selected.size) return [];
   const out = [];
-  for (const k of app.selected) {
-    const r = rowByKey(k);
-    if (!r) continue;
-    if (r._thread) out.push(...r._thread); else out.push(r);
-  }
+  for (const r of app.rows) if (app.selected.has(r.key)) out.push(...(r._thread || [r]));
   return out;
 }
 
@@ -289,7 +332,7 @@ export function selectRow(key, e = {}) {
   const mod = e.ctrlKey || e.metaKey;
   if (e.shiftKey && app.anchor) {
     const a = app.rows.findIndex((m) => m.key === app.anchor);
-    const [s, t] = a < idx ? [a, idx] : [idx, a];
+    const [s, t] = a < idx ? [Math.max(0, a), idx] : [idx, a];
     app.selected = new Set(app.rows.slice(s, t + 1).map((m) => m.key));
   } else if (mod) {
     const s = new Set(app.selected);
@@ -302,28 +345,31 @@ export function selectRow(key, e = {}) {
   }
   app.focus = key;
   if (app.selected.size === 1 && !e.shiftKey && !mod) openInPane(key);
-  bump();
+  bump('list', 'read');
 }
 
 export function openInPane(key) {
+  const wasMobile = app.mobileScreen;
   app.openKey = key;
   clearTimeout(readTimer);
   const m = rowByKey(key);
   const delay = getSettings().markReadDelay;
   if (m && delay >= 0) {
-    const targets = (m._thread || [m]).filter((x) => !x.flags.includes('\\Seen'));
-    if (targets.length) readTimer = setTimeout(() => { if (app.openKey === key) mail.setFlag(targets, '\\Seen', true).then(() => refreshAfterFlag()); }, delay * 1000);
+    const ids = (m._thread || [m]).filter((x) => !x.flags.includes('\\Seen')).map((x) => x.key);
+    // läs posterna på nytt när tiden gått ut, så att en gammal kopia aldrig används
+    if (ids.length) readTimer = setTimeout(() => { if (app.openKey === key) mail.setFlag(ids.map((k) => byKey.get(k)).filter(Boolean), '\\Seen', true); }, delay * 1000);
   }
   if (app.mobile) app.mobileScreen = 'message';
-  bump();
+  bump('list', 'read', ...(wasMobile !== app.mobileScreen ? ['ui'] : []));
 }
 
+export function closeMessage() { app.openKey = null; app.mobileScreen = 'list'; bump('list', 'read', 'ui'); }
+
 let moreBusy = false;
-// Hämtar fler brev i listan (anropas när användaren scrollar eller flyttar sig nära slutet)
 export async function loadMore() {
   if (!app.hasMore || app.query || moreBusy) return;
   moreBusy = true;
-  app.limit += 300;
+  app.limit += PAGE;
   try { await refreshList(); } finally { moreBusy = false; }
 }
 
@@ -335,59 +381,68 @@ export function moveFocus(delta, extend) {
   selectRow(app.rows[i].key, { shiftKey: extend });
 }
 
-export function selectAll() {
-  app.selected = new Set(app.rows.map((m) => m.key));
+export function selectAll() { app.selected = new Set(app.rows.map((m) => m.key)); bump('list', 'read'); }
+export function clearSelection() { app.selected = new Set(); app.multi = false; bump('list', 'read'); }
+
+// Tar bort rader ur listan direkt och väljer nästa brev
+function afterRemove(keys) {
+  const s = getSettings();
+  const ks = new Set(keys);
+  const idx = app.rows.findIndex((m) => ks.has(m.key));
+  for (const k of keys) gone.add(k);
+  const openGone = ks.has(app.openKey);
+  app.rows = app.rows.filter((m) => !ks.has(m.key));
+  app.messages = app.messages.filter((m) => !ks.has(m.key));
+  app.selected = new Set();
+  app.multi = false;
+  if (openGone || !app.openKey) {
+    if (s.afterDelete !== 'list' && app.rows.length && idx >= 0 && openGone && !app.mobile) {
+      const n = app.rows[Math.min(s.afterDelete === 'prev' ? Math.max(0, idx - 1) : idx, app.rows.length - 1)];
+      app.selected = new Set([n.key]); app.focus = n.key; app.anchor = n.key; openInPane(n.key);
+    } else { app.openKey = null; app.mobileScreen = 'list'; }
+  }
   bump();
 }
 
-// Efter borttagning/flytt: välj nästa
-function afterRemove(keys) {
-  const s = getSettings();
-  const idx = app.rows.findIndex((m) => keys.includes(m.key));
-  app.rows = app.rows.filter((m) => !keys.includes(m.key));
-  app.messages = app.messages.filter((m) => !keys.includes(m.key));
-  app.selected = new Set();
-  app.multi = false;
-  if (s.afterDelete !== 'list' && app.rows.length && idx >= 0 && !app.mobile) {
-    const n = app.rows[Math.min(s.afterDelete === 'prev' ? Math.max(0, idx - 1) : idx, app.rows.length - 1)];
-    app.selected = new Set([n.key]); app.focus = n.key; app.anchor = n.key; openInPane(n.key);
-  } else { app.openKey = null; app.mobileScreen = 'list'; }
-  bump();
+// Gemensamt för arkivera, flytta, skräppost och ta bort: raden försvinner direkt,
+// servern får jobbet i bakgrunden och en ruta erbjuder Ångra.
+async function away(msgs, fn, text) {
+  if (!msgs.length) return;
+  const keys = msgs.map((m) => m.key);
+  const sel = msgs.length > 1 ? [...app.selected] : [];
+  afterRemove([...new Set([...keys, ...sel.filter((k) => keys.includes(k) || rowInThread(k, keys))])]);
+  const list = msgs.map((m) => ({ ...m }));
+  let undo = null;
+  try {
+    undo = await fn(list);
+    const n = msgs.length;
+    toast(text(n), undo && undo.length ? { action: { label: 'Ångra', fn: () => mail.undo(undo).then(refreshList, errToast) } } : {});
+  } catch (e) { errToast(e); }
+  for (const k of keys) gone.delete(k);
+  refreshList();
 }
+const rowInThread = (k, keys) => { const r = app.rows.find((x) => x.key === k); return !!(r && r._thread && r._thread.every((m) => keys.includes(m.key))); };
+const many = (n, one, more) => (n === 1 ? one : more.replace('#', n));
 
 // ---------- Åtgärder ----------
 export const actions = {
   async deleteSel(msgs = selectedMessages(), permanent = false) {
     if (!msgs.length) return;
-    if (getSettings().confirmDelete && !(await confirmDlg(`Ta bort ${msgs.length} brev?`))) return;
-    const keys = msgs.map((m) => m.key);
-    afterRemove([...app.selected, ...keys]);
-    try { await mail.remove(msgs, permanent); } catch (e) { errToast(e); }
-    refreshList();
+    const inTrash = msgs.every((m) => { const f = mail.getFolders(m.accountId).find((x) => x.path === m.folder); return f && f.role === 'trash'; });
+    if ((getSettings().confirmDelete || permanent) && !(await confirmDlg(permanent || inTrash ? `Radera ${many(msgs.length, 'brevet', '# brev')} för gott? Det går inte att ångra.` : `Ta bort ${many(msgs.length, 'brevet', '# brev')}?`, permanent || inTrash ? 'Radera' : 'Ta bort', { danger: true }))) return;
+    return away(msgs, (l) => mail.remove(l, permanent), (n) => (permanent || inTrash ? many(n, 'Brevet raderades', '# brev raderades') : many(n, 'Brevet ligger i papperskorgen', '# brev ligger i papperskorgen')));
   },
-  async archive(msgs = selectedMessages()) {
-    if (!msgs.length) return;
-    afterRemove([...app.selected, ...msgs.map((m) => m.key)]);
-    try { await mail.move(msgs, 'archive'); toast(msgs.length + ' brev arkiverade'); } catch (e) { errToast(e); }
-    refreshList();
-  },
-  async junk(msgs = selectedMessages()) {
-    if (!msgs.length) return;
-    afterRemove([...app.selected, ...msgs.map((m) => m.key)]);
-    try { await mail.move(msgs, 'junk'); toast('Flyttat till skräppost'); } catch (e) { errToast(e); }
-    refreshList();
-  },
-  async moveTo(msgs, accountId, path) {
-    if (!msgs.length) return;
-    afterRemove([...app.selected, ...msgs.map((m) => m.key)]);
-    try {
-      const same = msgs.filter((m) => m.accountId === accountId);
-      const other = msgs.filter((m) => m.accountId !== accountId);
-      if (same.length) await mail.move(same, path);
-      if (other.length) await moveAcross(other, accountId, path);
-      toast(`${msgs.length} brev flyttade`);
-    } catch (e) { errToast(e); }
-    refreshList();
+  archive: (msgs = selectedMessages()) => away(msgs, (l) => mail.move(l, 'archive'), (n) => many(n, 'Brevet arkiverades', '# brev arkiverades')),
+  junk: (msgs = selectedMessages()) => away(msgs, (l) => mail.move(l, 'junk'), (n) => many(n, 'Flyttat till skräppost', '# brev flyttade till skräppost')),
+  moveTo(msgs, accountId, path) {
+    const f = mail.getFolders(accountId).find((x) => x.path === path);
+    const nm = f ? (f.role ? ROLE_NAMES[f.role] : f.name) : path;
+    return away(msgs, async (l) => {
+      const other = l.filter((m) => m.accountId !== accountId);
+      const undo = await mail.move(l.filter((m) => m.accountId === accountId), path);
+      if (other.length) { await moveAcross(other, accountId, path); return null; }
+      return undo;
+    }, (n) => many(n, `Flyttat till ${nm}`, `# brev flyttade till ${nm}`));
   },
   async copyTo(msgs, accountId, path) {
     try {
@@ -399,28 +454,25 @@ export const actions = {
     } catch (e) { errToast(e); }
   },
   async toggleFlag(msgs = selectedMessages(), flag = '\\Flagged') {
-    if (!msgs.length) return;
-    const on = !msgs.every((m) => m.flags.includes(flag));
-    await mail.setFlag(msgs, flag, on);
-    refreshAfterFlag();
+    if (msgs.length) await mail.setFlag(msgs, flag, !msgs.every((m) => m.flags.includes(flag)));
   },
   async setRead(msgs = selectedMessages(), read = true) {
     if (!msgs.length) return;
-    await mail.setFlag(msgs, '\\Seen', read);
     if (!read) clearTimeout(readTimer);
-    refreshAfterFlag();
+    await mail.setFlag(msgs, '\\Seen', read);
   },
   async checkMail() {
-    toast('Hämtar post…', { ms: 1500 });
-    await mail.syncAll(true, true);
-    const v = app.view;
-    if (v.kind === 'folder') { const a = getAccount(v.accountId); if (a) await mail.syncBox(a, v.path).catch(() => {}); }
-    refreshList();
+    app.checking = true; bump('folders');
+    try {
+      await mail.syncAll(true, true);
+      const v = app.view;
+      if (v.kind === 'folder') { const a = getAccount(v.accountId); if (a) await mail.syncBox(a, v.path, { prio: 7 }).catch(() => {}); }
+    } finally { app.checking = false; bump('folders'); }
   },
   async serverSearch(quiet) {
     if (!app.query) return;
     const q0 = app.query;
-    app.searching = true; bump();
+    app.searching = true; bump('list');
     const hits = [];
     try {
       const targets = [];
@@ -455,22 +507,23 @@ async function moveAcross(msgs, accountId, path, keep = false) {
 }
 
 // ---------- Dialoghjälp ----------
-export function openDialog(d) { app.dialog = d; bump(); }
-export function closeDialog() { app.dialog = null; bump(); }
-export function confirmDlg(text, okText = 'OK') {
-  return new Promise((resolve) => openDialog({ type: 'confirm', text, okText, resolve }));
+export function openDialog(d) { app.dialog = d; bump('ui'); }
+export function closeDialog() { app.dialog = null; bump('ui'); }
+export function confirmDlg(text, okText = 'OK', opts = {}) {
+  return new Promise((resolve) => openDialog({ type: 'confirm', text, okText, resolve, ...opts }));
 }
 export function promptDlg(text, value = '') {
   return new Promise((resolve) => openDialog({ type: 'prompt', text, value, resolve }));
 }
 
-export function openMenu(e, items) {
+export function openMenu(e, items, title) {
   e.preventDefault();
   e.stopPropagation();
-  app.menu = { x: e.clientX, y: e.clientY, items };
-  bump();
+  const r = !e.clientX && e.currentTarget && e.currentTarget.getBoundingClientRect ? e.currentTarget.getBoundingClientRect() : null;
+  app.menu = { x: r ? r.left : e.clientX, y: r ? r.bottom : e.clientY, items, title };
+  bump('menu');
 }
-export function closeMenu() { if (app.menu) { app.menu = null; bump(); } }
+export function closeMenu() { if (app.menu) { app.menu = null; bump('menu'); } }
 
 export function setSetting(patch) {
   // mjuk övertoning när temat byts

@@ -150,7 +150,7 @@ export class ImapClient {
     }
     await this.login();
     try {
-      if (this.caps.has('ID')) await this.cmd(['ID ("name" "Noixerus E-post" "version" "0.10.7")']);
+      if (this.caps.has('ID')) await this.cmd(['ID ("name" "Noixerus E-post" "version" "0.11.0")']);
     } catch (e) {}
     return this;
   }
@@ -304,8 +304,10 @@ export class ImapClient {
     return st;
   }
 
-  async select(path, readOnly = false) {
-    if (this.selected === path && !!this.selectedRO === !!readOnly) return this.selectedInfo;
+  // fresh = true tvingar fram ett nytt SELECT. Det behövs vid synk: annars får man det gamla svaret
+  // tillbaka och ser aldrig att det kommit nya brev sedan mappen valdes.
+  async select(path, readOnly = false, fresh = false) {
+    if (!fresh && this.selected === path && !!this.selectedRO === !!readOnly) return this.selectedInfo;
     const r = await this.cmd([(readOnly ? 'EXAMINE ' : 'SELECT ') + '', mbox(path)]);
     const info = { exists: 0, uidValidity: 0, uidNext: 0, flags: [] };
     for (const u of r.untagged) {
@@ -325,13 +327,47 @@ export class ImapClient {
 
   async fetch(range, items, byUid = true) {
     const r = await this.cmd([(byUid ? 'UID FETCH ' : 'FETCH ') + range + ' (' + items + ')']);
+    // Servern får när som helst skicka egna FETCH-rader om flaggor som ändrats från ett annat håll.
+    // De har inget innehåll och får inte förväxlas med svaret på frågan (då blev breven "okänd").
+    const wants = /BODY(\.PEEK)?\[\]/.test(items) ? 'source' : /BODY(\.PEEK)?\[HEADER/.test(items) ? 'header' : null;
     const out = [];
     for (const u of r.untagged) if (u.type === 'FETCH') {
       const f = parseFetch(u.tokens[2] || []);
       f.seq = u.num;
+      if (wants && !f[wants]) { if (f.uid && f.flags && this.onFlags) this.onFlags(f); continue; }
       out.push(f);
     }
     return out;
+  }
+
+  // Väntar på att servern ska säga till om nya brev (IDLE). Ger true om något ändrats.
+  idle(maxMs) {
+    const run = async () => {
+      if (!this.connected) throw new ImapError('Inte ansluten');
+      const tag = 'N' + ++this.tagN;
+      const old = this.conn.timeoutMs;
+      this.conn.timeoutMs = maxMs + 20000;
+      let changed = false, done = false, timer = null;
+      const stop = () => { if (done) return; done = true; this.conn.timeoutMs = 15000; try { this.conn.write('DONE\r\n'); } catch (e) {} };
+      try {
+        this.conn.write(tag + ' IDLE\r\n');
+        for (;;) {
+          const r = await this._read();
+          if (r.kind === 'cont') { if (!timer) timer = setTimeout(stop, maxMs); if (changed) stop(); continue; }
+          if (r.kind === 'untagged') {
+            if (r.type === 'BYE') { this.conn.close(); throw new ImapError('Servern stängde anslutningen', 'BYE'); }
+            if (/^(EXISTS|EXPUNGE|FETCH|VANISHED)$/.test(r.type)) { changed = true; if (timer) stop(); }
+            continue;
+          }
+          if (r.tag !== tag) continue;
+          if (r.status !== 'OK') throw new ImapError(r.text, r.status);
+          return changed;
+        }
+      } finally { clearTimeout(timer); if (this.conn) this.conn.timeoutMs = old; }
+    };
+    const p = this.queue.then(run, run);
+    this.queue = p.catch(() => {});
+    return p;
   }
 
   // criteria: array av strängar/bytes, t.ex. ['FROM ', quoteArg('kalle')]
@@ -355,18 +391,22 @@ export class ImapClient {
 
   async copy(uids, dest) {
     if (!uids.length) return;
-    await this.cmd(['UID COPY ' + seqSet(uids) + ' ', mbox(dest)]);
+    const r = await this.cmd(['UID COPY ' + seqSet(uids) + ' ', mbox(dest)]);
+    return copyUid([r.text]);
   }
 
   async move(uids, dest) {
     if (!uids.length) return;
+    let map = null; // breven får nya nummer i målmappen (COPYUID) – behövs för Ångra
     if (this.caps.has('MOVE')) {
-      await this.cmd(['UID MOVE ' + seqSet(uids) + ' ', mbox(dest)]);
+      const r = await this.cmd(['UID MOVE ' + seqSet(uids) + ' ', mbox(dest)]);
+      map = copyUid([r.text, ...r.untagged.map((u) => u.text || '')]);
     } else {
-      await this.copy(uids, dest);
+      map = await this.copy(uids, dest);
       await this.store(uids, '+FLAGS', ['\\Deleted']);
       await this.expunge(uids);
     }
+    return map;
   }
 
   async expunge(uids) {
@@ -390,6 +430,18 @@ export class ImapClient {
     try { if (this.connected) await Promise.race([this.cmd(['LOGOUT']), new Promise((r) => setTimeout(r, 2000))]); } catch (e) {}
     try { this.conn.close(); } catch (e) {}
   }
+}
+
+// [COPYUID validity källa mål] -> målnumren som lista
+function copyUid(texts) {
+  for (const t of texts) {
+    const m = /\[COPYUID \d+ \S+ ([\d,:]+)\]/i.exec(t || '');
+    if (!m) continue;
+    const out = [];
+    for (const part of m[1].split(',')) { const [a, b] = part.split(':').map(Number); for (let i = a; i <= (b || a); i++) out.push(i); }
+    return out;
+  }
+  return null;
 }
 
 function joinQuoted(arr) {

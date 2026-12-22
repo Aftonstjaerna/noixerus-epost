@@ -9,6 +9,7 @@ let latest = 0;
 function idb(name) {
   return new Promise((res, rej) => {
     const r = indexedDB.open(name);
+    r.onupgradeneeded = () => r.transaction.abort(); // finns inte än: skapa inte en tom
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
   });

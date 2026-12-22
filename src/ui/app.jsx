@@ -1,22 +1,25 @@
-import { useEffect, useState, useRef, useMemo } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from './icons.jsx';
-import { app, bump, useApp, setView, refreshList, actions, openDialog, closeDialog, selectedMessages, openMenu, closeMenu, toast, errToast, rowByKey, viewTitle, selectAll, setSetting, promptDlg, setImmersive } from './state.js';
+import { app, bump, useApp, setView, refreshList, search, actions, openDialog, closeDialog, selectedMessages, openMenu, closeMenu, toast, errToast, rowByKey, viewTitle, selectAll, setSetting, promptDlg, setImmersive, closeMessage, clearSelection } from './state.js';
 import { getSettings, setSettings, effective, baseTextPx } from './settings.js';
-import { THEMES, THEME_GROUPS, themeById, themeCss } from './themes.js';
+import { THEMES, THEME_GROUPS, themeCss } from './themes.js';
 import { mail } from '../core/mail.js';
 import { getAccounts, getAccount } from '../core/accounts.js';
 import { platform } from '../core/platform.js';
-import { Sidebar, FolderTree, SideRail, sidebarMode, setSidebarMode, cycleSidebar } from './components/sidebar.jsx';
-import { MessageList, messageMenu, moveMenuItems, openMdiMessage } from './components/list.jsx';
+import { Sidebar, FolderTree, SideRail, SyncStatus, sidebarMode, setSidebarMode, cycleSidebar } from './components/sidebar.jsx';
+import { MessageList, FilterChips, moveMenuItems, sortMenu, saveEml, showSource } from './components/list.jsx';
 import { MessageView, SourceDialog, printMessage } from './components/message.jsx';
 import { Composer } from './components/composer.jsx';
 import { SettingsDialog } from './components/settings.jsx';
 import { AccountDialog } from './components/account.jsx';
 import { SyncDialog } from './components/sync.jsx';
-import { GlobalMenu, Toasts, Splitter, ConfirmDialog, PromptDialog, InnerWindow, saveMdi } from './components/common.jsx';
-import { newDraft, openComposer, replyDraft, closeComposer, draftFromExisting } from './compose.js';
+import { GlobalMenu, Toasts, Splitter, ConfirmDialog, PromptDialog, InnerWindow } from './components/common.jsx';
+import { newDraft, openComposer, replyDraft, closeComposer } from './compose.js';
 import { MOD, modKey, debounce, isMac } from './util.js';
 import { VERSION } from './version.js';
+
+const seen = (m) => m.flags.includes('\\Seen');
+const write = () => openComposer(newDraft());
 
 // ---------- CSS-variabler från tema och inställningar ----------
 export function applyTheme(s, e) {
@@ -36,6 +39,9 @@ export function applyTheme(s, e) {
   css += `--size:${baseTextPx(s, app.mobile)}px;`;
   let el = document.getElementById('noix-theme');
   if (!el) { el = document.createElement('style'); el.id = 'noix-theme'; document.head.appendChild(el); }
+  // Att skriva om stilmallen räknar om hela sidan, så det görs bara när något faktiskt ändrats
+  if (el._css === css) return;
+  el._css = css;
   el.textContent = `:root{${css}}`;
   document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';
   const meta = document.querySelector('meta[name=theme-color]');
@@ -44,6 +50,17 @@ export function applyTheme(s, e) {
 }
 
 // ---------- Titelrad ----------
+const ownFrame = () => platform.window && !platform.isMobile && getSettings().windowFrame !== 'system';
+function WindowButtons() {
+  const w = platform.window;
+  return (
+    <div class="wc">
+      <button onClick={() => w.minimize()} title="Minimera" aria-label="Minimera"><Icon name="min" size={14} /></button>
+      <button onClick={() => w.maximize()} title="Maximera" aria-label="Maximera"><Icon name="max" size={12} /></button>
+      <button class="x" onClick={() => w.close()} title="Stäng" aria-label="Stäng"><Icon name="close" size={14} /></button>
+    </div>
+  );
+}
 function TitleBar({ e, title }) {
   const [focused, setFocused] = useState(true);
   useEffect(() => {
@@ -51,22 +68,14 @@ function TitleBar({ e, title }) {
     window.addEventListener('focus', f); window.addEventListener('blur', b);
     return () => { window.removeEventListener('focus', f); window.removeEventListener('blur', b); };
   }, []);
-  if (!platform.window || getSettings().windowFrame === 'system' || platform.isMobile) return null;
+  if (!ownFrame()) return null;
   const w = platform.window;
-  // På Mac används macOS egna trafikljus (stäng, minimera, zooma) i stället för temats egna knappar
-  const native = /Mac/.test(navigator.platform || '');
-  const ctrls = native ? null : (
-    <div class="wc">
-      <button onClick={() => w.minimize()} title="Minimera"><Icon name="min" size={14} /></button>
-      <button onClick={() => w.maximize()} title="Maximera"><Icon name="max" size={12} /></button>
-      <button class="x" onClick={() => w.close()} title="Stäng"><Icon name="close" size={14} /></button>
-    </div>
-  );
+  const native = isMac; // macOS ritar sina egna trafikljus
   return (
     <div class={'titlebar' + (focused ? '' : ' inactive')} onDblClick={() => w.maximize()}>
       {native ? <div class="native-lights-space" /> : <img class="appicon" src="icon.png" alt="" />}
       <div class="ttl">{title}</div>
-      {ctrls || <div class="native-lights-space" />}
+      {native ? <div class="native-lights-space" /> : <WindowButtons />}
     </div>
   );
 }
@@ -108,7 +117,7 @@ export function menus() {
       { label: 'Nytt brev', icon: 'compose', kb: MOD + 'N', action: () => openComposer(newDraft()) },
       { label: 'Hämta post', icon: 'getMail', kb: 'F5', action: () => actions.checkMail() },
       '-',
-      { label: 'Spara som .eml…', icon: 'save', disabled: !one, action: async () => { const { raw } = await mail.openMessage(one); platform.saveFile((one.subject || 'brev').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80) + '.eml', raw, 'message/rfc822'); } },
+      { label: 'Spara som .eml…', icon: 'save', disabled: !one, action: () => saveEml(one) },
       { label: 'Skriv ut…', icon: 'print', kb: MOD + 'P', disabled: !one, action: () => printMessage(one) },
       '-',
       { label: 'Synka konton mellan enheter…', icon: 'sync', action: () => openDialog({ type: 'sync' }) },
@@ -117,7 +126,7 @@ export function menus() {
     ]],
     ['Redigera', [
       { label: 'Markera alla', kb: MOD + 'A', action: selectAll },
-      { label: 'Sök', icon: 'search', kb: MOD + 'F', action: () => { const el = document.querySelector('.search input, .msearch input'); el && el.focus(); } },
+      { label: 'Sök', icon: 'search', kb: MOD + 'F', action: focusSearch },
       '-',
       { label: 'Ta bort', icon: 'trash', kb: 'Del', disabled: !msgs.length, action: () => actions.deleteSel() },
     ]],
@@ -142,7 +151,7 @@ export function menus() {
     ['Tema', themeMenu()],
     ['Mapp', [
       { label: 'Ny mapp…', icon: 'plus', disabled: !acc || acc.type === 'pop3', action: async () => { const n = await promptDlg('Namn på ny mapp:'); if (n) mail.createFolder(acc, n).catch(errToast); } },
-      { label: 'Markera alla som lästa', icon: 'read', disabled: !acc, action: () => mail.markFolderRead(acc, v.path).then(refreshList) },
+      { label: 'Markera alla som lästa', icon: 'read', disabled: !acc, action: () => mail.markFolderRead(acc, v.path).catch(errToast) },
       { label: 'Uppdatera mappen', icon: 'refresh', disabled: !acc, action: () => mail.syncBox(acc, v.path).then(refreshList).catch(errToast) },
     ]],
     ['Meddelande', [
@@ -157,7 +166,7 @@ export function menus() {
       { label: 'Arkivera', icon: 'archive', kb: 'A', disabled: !msgs.length, action: () => actions.archive(msgs) },
       { label: 'Skräppost', icon: 'junk', kb: 'J', disabled: !msgs.length, action: () => actions.junk(msgs) },
       '-',
-      { label: 'Visa källkod', icon: 'code', disabled: !one, action: async () => { const { raw } = await mail.openMessage(one); openDialog({ type: 'source', raw }); } },
+      { label: 'Visa källkod', icon: 'code', disabled: !one, action: () => showSource(one) },
     ]],
     ['Verktyg', [
       { label: 'Konton…', icon: 'user', action: () => openDialog({ type: 'settings', page: 'konton' }) },
@@ -167,8 +176,8 @@ export function menus() {
       { label: 'Inställningar…', icon: 'settings', action: () => openDialog({ type: 'settings' }) },
     ]],
     ['Hjälp', [
-      { label: 'Söktips', icon: 'search', action: () => openDialog({ type: 'confirm', text: 'Söktips:\n\nfrån:anna – avsändare\ntill:pelle – mottagare\nämne:"möte imorgon" – ämnesrad (fras med citattecken)\nhar:bilaga – brev med bilagor\nbilaga:pdf – bilagans filnamn\när:oläst / är:läst / är:flaggad\nefter:2026-01-01  före:2026-06-30  datum:idag / igår / vecka / månad\ni:skickat – mapp\nkonto:jobbet – konto\netikett:kvitton – Gmail-etikett\nstörre:5M / mindre:100k – storlek\n-ord – utesluter brev med ordet\n\nAllt kombineras: från:ica har:bilaga efter:2026-11\nKlicka "Sök på servern" för att även söka i äldre brev som inte hämtats.', okText: 'Stäng', resolve: () => {} }) },
-      { label: 'Kortkommandon', icon: 'info', action: () => openDialog({ type: 'confirm', text: `${MOD}N  Nytt brev\n${MOD}R  Svara\n${MOD}Shift+R  Svara alla\n${MOD}L  Vidarebefordra\n${MOD}F  Sök\n${MOD}Q / ${MOD}U  Läst / oläst\nInsert eller S  Flagga\nDelete  Ta bort\nA  Arkivera\nJ  Skräppost\nF5  Hämta post\n${MOD}P  Skriv ut\n${MOD},  Inställningar\nPilar, Page Up/Down, Home/End  Flytta i listan\nEnter  Öppna i eget fönster`, okText: 'Stäng', resolve: () => {} }) },
+      { label: 'Söktips', icon: 'search', action: () => openDialog({ type: 'confirm', title: 'Söktips', text: 'från:anna – avsändare\ntill:pelle – mottagare\nämne:"möte imorgon" – ämnesrad (fras med citattecken)\nhar:bilaga – brev med bilagor\nbilaga:pdf – bilagans filnamn\när:oläst / är:läst / är:flaggad\nefter:2026-01-01  före:2026-06-30  datum:idag / igår / vecka / månad\ni:skickat – mapp\nkonto:jobbet – konto\netikett:kvitton – Gmail-etikett\nstörre:5M / mindre:100k – storlek\n-ord – utesluter brev med ordet\n\nAllt kombineras: från:ica har:bilaga efter:2026-11\nKlicka "Sök på servern" för att även söka i äldre brev som inte hämtats.', okText: 'Stäng', resolve: () => {} }) },
+      { label: 'Kortkommandon', icon: 'info', action: () => openDialog({ type: 'confirm', title: 'Kortkommandon', text: `${MOD}N  Nytt brev\n${MOD}R  Svara\n${MOD}Shift+R  Svara alla\n${MOD}L  Vidarebefordra\n${MOD}F  Sök\n${MOD}Q / ${MOD}U  Läst / oläst\nInsert eller S  Flagga\nDelete  Ta bort\nA  Arkivera\nJ  Skräppost\nF5  Hämta post\n${MOD}P  Skriv ut\n${MOD},  Inställningar\nPilar, Page Up/Down, Home/End  Flytta i listan\nEnter  Öppna i eget fönster`, okText: 'Stäng', resolve: () => {} }) },
       '-',
       { label: 'Om Noixerus E-post', icon: 'info', action: () => openDialog({ type: 'settings', page: 'om' }) },
     ]],
@@ -176,29 +185,78 @@ export function menus() {
 }
 
 function MenuBar() {
+  useApp('list', 'ui');
   const [open, setOpen] = useState(null);
   const list = menus();
+  const show = (i, el) => { const r = el.getBoundingClientRect(); setOpen(i); app.menu = { x: r.left, y: r.bottom, items: list[i][1] }; bump('menu'); };
+  useEffect(() => { if (open === null) return; const t = setInterval(() => { if (!app.menu) setOpen(null); }, 100); return () => clearInterval(t); }, [open]);
   return (
-    <div class="menubar" onMouseLeave={() => {}}>
-      {list.map(([name, items], i) => (
-        <div class={open && open.i === i ? 'open' : ''}
-          onMouseDown={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); if (open && open.i === i) { setOpen(null); closeMenu(); return; } setOpen({ i }); app.menu = { x: r.left, y: r.bottom, items, onClose: () => setOpen(null) }; bump(); }}
-          onMouseEnter={(ev) => { if (app.menu && open) { const r = ev.currentTarget.getBoundingClientRect(); setOpen({ i }); app.menu = { x: r.left, y: r.bottom, items }; bump(); } }}>
+    <div class="menubar">
+      {list.map(([name], i) => (
+        <div class={open === i ? 'open' : ''}
+          onMouseDown={(ev) => { if (open === i) { setOpen(null); closeMenu(); } else { const el = ev.currentTarget; setTimeout(() => show(i, el), 0); } }}
+          onMouseEnter={(ev) => { if (app.menu && open !== null) show(i, ev.currentTarget); }}>
           {name}
         </div>
       ))}
-      {open && !app.menu ? (setTimeout(() => setOpen(null), 0), null) : null}
     </div>
   );
 }
 
-// ---------- Verktygsfält ----------
+// ---------- Sök ----------
+export function focusSearch() { const el = document.querySelector('.searchbox input'); if (el) { el.focus(); el.select(); } }
+
+function SearchBox({ placeholder = 'Sök i alla brev', cls = '' }) {
+  useApp('ui');
+  const [q, setQ] = useState(app.query);
+  const inp = useRef();
+  useEffect(() => { if (app.query !== q.trim() && document.activeElement !== inp.current) setQ(app.query); }, [app.query]);
+  const run = useMemo(() => debounce((v) => { if (v.trim() !== app.query) search(v); }, 180), []);
+  const clear = () => { setQ(''); run(''); search(''); };
+  return (
+    <div class={'searchbox ' + cls}>
+      <Icon name="search" size={app.mobile ? 20 : 16} />
+      <input ref={inp} type="search" placeholder={placeholder} aria-label="Sök" value={q} title="Till exempel: från:anna har:bilaga"
+        onInput={(ev) => { setQ(ev.target.value); run(ev.target.value); }}
+        onKeyDown={(ev) => {
+          if (ev.key === 'Enter') { if (ev.shiftKey) actions.serverSearch(); else if (app.mobile) ev.target.blur(); }
+          if (ev.key === 'Escape') { ev.stopPropagation(); if (q) clear(); else ev.target.blur(); }
+          if (ev.key === 'ArrowDown') { ev.preventDefault(); const l = document.querySelector('.vlist'); l && l.focus(); }
+        }} />
+      {q ? <button class="clr" aria-label="Rensa sökningen" title="Rensa" onMouseDown={(ev) => ev.preventDefault()} onClick={clear}><Icon name="close" size={app.mobile ? 18 : 14} /></button> : null}
+    </div>
+  );
+}
+
+// ---------- Moderna skalets topprad: titelrad, sök och knappar i ett ----------
+function TopBar({ e }) {
+  const frame = ownFrame();
+  const hidden = sidebarMode() === 'hidden';
+  return (
+    <header class={'topbar' + (frame ? ' drag' : '')} onDblClick={(ev) => { if (frame && ev.target.classList.contains('dz')) platform.window.maximize(); }}>
+      <div class="tb-l dz">
+        {frame && isMac ? <div class="native-lights-space" /> : null}
+        <button class="iconbtn" title={`Mappar: visa, bara ikoner eller dölj (${MOD}Shift+B)`} aria-label="Växla mappfältet" onClick={cycleSidebar}><Icon name="menu" size={18} /></button>
+        <img class="appicon" src="icon.png" alt="" /><span class="appname dz">Noixerus E-post</span>
+      </div>
+      <SearchBox />
+      <div class="tb-r dz">
+        {hidden ? <button class="iconbtn" title={`Nytt brev (${MOD}N)`} onClick={write}><Icon name="compose" size={18} /></button> : null}
+        {sidebarMode() !== 'full' ? <button class="iconbtn" title="Hämta post (F5)" onClick={() => actions.checkMail()}><Icon name="refresh" size={17} /></button> : null}
+        <button class="iconbtn" title="Tema" aria-label="Tema" onClick={(ev) => openMenu(ev, themeMenu())}><Icon name="palette" size={18} /></button>
+        <button class="iconbtn" title="Meny" aria-label="Meny" onClick={(ev) => openMenu(ev, menus().filter(([n]) => n !== 'Tema').map(([label, sub]) => ({ label, sub })))}><Icon name="more" size={18} /></button>
+        <button class="iconbtn" title={`Inställningar (${MOD},)`} aria-label="Inställningar" onClick={() => openDialog({ type: 'settings' })}><Icon name="settings" size={18} /></button>
+        {frame && !isMac ? <WindowButtons /> : null}
+      </div>
+    </header>
+  );
+}
+
+// ---------- Verktygsfält (klassiska teman) ----------
 function Toolbar({ e }) {
+  useApp('list');
   const msgs = selectedMessages();
   const one = msgs.length === 1 ? msgs[0] : null;
-  const [q, setQ] = useState(app.query);
-  useEffect(() => setQ(app.query), [app.query]);
-  const run = useMemo(() => debounce((val) => { app.query = val.trim(); app.serverHits = null; refreshList(); }, 220), []);
   const B = ({ icon, label, onClick, disabled, kb }) => <button class="tbtn" disabled={disabled} onClick={onClick} title={label + (kb ? ` (${kb})` : '')}><Icon name={icon} size={18} /><span>{label}</span></button>;
   return (
     <div class="toolbar">
@@ -215,12 +273,7 @@ function Toolbar({ e }) {
       <B icon="move" label="Flytta" disabled={!msgs.length} onClick={(ev) => openMenu(ev, moveMenuItems(msgs))} />
       <B icon="flag" label="Flagga" disabled={!msgs.length} onClick={() => actions.toggleFlag()} />
       {e.toolbar === 'big' ? <B icon="print" label="Skriv ut" disabled={!one} onClick={() => printMessage(one)} /> : null}
-      <div class="search">
-        <Icon name="search" size={16} />
-        <input type="search" placeholder="Sök (t.ex. från:anna har:bilaga)" value={q} onInput={(ev) => { setQ(ev.target.value); run(ev.target.value); }}
-          onKeyDown={(ev) => { if (ev.key === 'Enter' && ev.shiftKey) actions.serverSearch(); if (ev.key === 'Escape') { setQ(''); app.query = ''; app.serverHits = null; refreshList(); } }} />
-        {q ? <button class="clr" onClick={() => { setQ(''); app.query = ''; app.serverHits = null; refreshList(); }}><Icon name="close" size={14} /></button> : null}
-      </div>
+      <SearchBox cls="search" />
       <button class="tbtn" title="Tema" onClick={(ev) => openMenu(ev, themeMenu())}><Icon name="palette" size={18} /><span>Tema</span></button>
       <button class="tbtn" title="Inställningar" onClick={() => openDialog({ type: 'settings' })}><Icon name="settings" size={18} /><span>Inställn.</span></button>
     </div>
@@ -228,10 +281,11 @@ function Toolbar({ e }) {
 }
 
 function StatusBar() {
+  useApp('list', 'folders');
   const accs = getAccounts();
   const syncing = accs.filter((a) => (mail.status.get(a.id) || {}).state === 'sync');
   const errs = accs.filter((a) => (mail.status.get(a.id) || {}).state === 'error');
-  const unread = app.messages.filter((m) => !m.flags.includes('\\Seen')).length;
+  const unread = app.messages.filter((m) => !seen(m)).length;
   return (
     <div class="statusbar">
       <span>{app.selected.size > 1 ? `${app.selected.size} markerade · ` : ''}{app.messages.length} brev, {unread} olästa</span>
@@ -243,15 +297,18 @@ function StatusBar() {
 
 // ---------- Läsruta / skrivruta ----------
 function ReadArea({ style }) {
+  useApp('read');
   const c = app.composers[app.composers.length - 1];
   if (c) return <div class="pane grow" style={style}><Composer key={c.id} draft={c} /></div>;
-  if (app.openKey && app.selected.size <= 1) return <MessageView messageKey={app.openKey} onClose={() => { app.openKey = null; app.mobileScreen = 'list'; bump(); }} />;
+  if (app.openKey && app.selected.size <= 1) return <MessageView messageKey={app.openKey} onClose={closeMessage} />;
+  const n = app.selected.size;
   return (
     <div class="pane readpane grow" style={style}>
       <div class="empty">
-        <div class="big"><Icon name="mail" size={64} /></div>
-        {app.selected.size > 1 ? <div>{app.selected.size} brev markerade</div> : <div>Inget brev valt</div>}
-        {!getAccounts().length ? <div style={{ marginTop: '14px' }}><button class="btn primary" onClick={() => openDialog({ type: 'account' })}><Icon name="plus" size={16} />Lägg till ditt första konto</button></div> : null}
+        <Icon name={n > 1 ? 'check' : 'mail'} size={52} />
+        {!getAccounts().length ? <><div>Välkommen till Noixerus E-post</div><button class="btn primary" onClick={() => openDialog({ type: 'account' })}><Icon name="plus" size={16} />Lägg till ditt första konto</button></>
+          : n > 1 ? <><div>{n} brev markerade</div><button class="btn" onClick={clearSelection}>Avmarkera</button></>
+          : <div>Välj ett brev för att läsa det</div>}
       </div>
     </div>
   );
@@ -271,8 +328,8 @@ function SidePane({ fw, setFw, base }) {
 }
 
 function ThreeLayout({ wide }) {
-  const [fw, setFw] = useSize('folderWidth', 230);
-  const [lw, setLw] = useSize('listWidth', 380);
+  const [fw, setFw] = useSize('folderWidth', 240);
+  const [lw, setLw] = useSize('listWidth', 400);
   const base = useRef({});
   return (
     <div class="main">
@@ -285,14 +342,14 @@ function ThreeLayout({ wide }) {
 }
 
 function ClassicLayout({ wide }) {
-  const [fw, setFw] = useSize('folderWidth', 230);
+  const [fw, setFw] = useSize('folderWidth', 240);
   const [ph, setPh] = useSize('previewHeight', 55);
   const base = useRef({});
   return (
     <div class="main">
       {!wide ? <SidePane fw={fw} setFw={setFw} base={base} /> : null}
       <div class="right-stack" id="rstack">
-        <MessageList style={{ flex: `0 0 ${100 - ph}%`, borderRight: 0 }} showHead={false} />
+        <MessageList style={{ flex: `0 0 ${100 - ph}%`, borderRight: 0 }} showHead={app.eff.shell === 'modern'} />
         <Splitter horizontal onStart={() => (base.current.p = ph)} onDrag={(d) => { const h = document.getElementById('rstack').clientHeight; setPh(Math.max(15, Math.min(85, base.current.p - (d / h) * 100))); }} onEnd={() => setSettings({})} />
         <ReadArea style={{ borderTop: '1px solid var(--border)' }} />
       </div>
@@ -301,7 +358,8 @@ function ClassicLayout({ wide }) {
 }
 
 function ListLayout() {
-  const [fw, setFw] = useSize('folderWidth', 230);
+  useApp('read');
+  const [fw, setFw] = useSize('folderWidth', 240);
   const base = useRef({});
   const showRead = app.composers.length || app.openKey;
   return (
@@ -318,6 +376,7 @@ function ListLayout() {
 }
 
 function WebLayout({ e }) {
+  useApp('read');
   const accs = getAccounts();
   const showRead = app.composers.length || app.openKey;
   const a = accs[0];
@@ -340,6 +399,7 @@ function WebLayout({ e }) {
 }
 
 function MdiLayout({ e }) {
+  useApp('list');
   // standardfönster: mappar + brevlåda
   if (!app.mdi.find((w) => w.type === 'folders')) {
     let saved = [];
@@ -379,20 +439,14 @@ function MdiLayout({ e }) {
   );
 }
 
-function closeDrawer() {
-  if (app.drawerClosing) return;
-  app.drawerClosing = true; bump();
-  setTimeout(() => { app.drawer = false; app.drawerClosing = false; bump(); }, 200);
-}
-
+// ---------- Mobil ----------
 function mobileMenu(ev) {
   openMenu(ev, [
-    { label: 'Markera alla', action: selectAll },
-    app.selected.size && { label: 'Markera som läst', action: () => actions.setRead(selectedMessages(), true) },
-    app.selected.size && { label: 'Ta bort markerade', action: () => actions.deleteSel() },
+    { label: 'Markera flera', icon: 'check', action: () => { app.multi = true; bump(); } },
+    { label: 'Sortera och gruppera', icon: 'filter', sub: sortMenu },
     { label: 'Hämta post', icon: 'refresh', action: () => actions.checkMail() },
     '-',
-    ...themeMenu().slice(0, 3),
+    { label: 'Tema', icon: 'palette', sub: themeMenu },
     { label: 'Synka konton', icon: 'sync', action: () => openDialog({ type: 'sync' }) },
     { label: 'Inställningar', icon: 'settings', action: () => openDialog({ type: 'settings' }) },
   ]);
@@ -404,140 +458,105 @@ export function mobileScreenName() {
   return 'list';
 }
 
+// En skärm som glider in över listan och glider ut igen innan den tas bort
+function Slide({ show, from, children }) {
+  const [state, setState] = useState(show ? 'in' : 'gone');
+  const kept = useRef(null);
+  if (show) kept.current = children;
+  useEffect(() => {
+    if (show) { setState('in'); return; }
+    if (state === 'gone') return;
+    setState('out');
+    const t = setTimeout(() => { setState('gone'); kept.current = null; }, getSettings().motion === 'off' ? 0 : 220);
+    return () => clearTimeout(t);
+  }, [show]);
+  if (!show && state === 'gone') return null;
+  return <div class={`mscreen ${from} ${show ? 'in' : 'out'}`} inert={!show}>{kept.current}</div>;
+}
+
+function MobileHead() {
+  useApp('list', 'folders');
+  if (app.multi) {
+    const msgs = selectedMessages();
+    const none = !msgs.length;
+    const B = ({ icon, label, fn }) => <button class="iconbtn" aria-label={label} disabled={none} onClick={fn}><Icon name={icon} size={22} /></button>;
+    return (
+      <div class="mbar multi">
+        <button class="iconbtn" aria-label="Avsluta markering" onClick={clearSelection}><Icon name="close" size={24} /></button>
+        <button class="mttl" onClick={selectAll}><b>{app.selected.size} valda</b><small>Markera alla</small></button>
+        <B icon="read" label="Läst eller oläst" fn={() => actions.setRead(msgs, !msgs.every(seen))} />
+        <B icon="star" label="Stjärnmärk" fn={() => actions.toggleFlag(msgs)} />
+        <B icon="archive" label="Arkivera" fn={() => actions.archive(msgs)} />
+        <B icon="move" label="Flytta" fn={(ev) => openMenu(ev, moveMenuItems(msgs), 'Flytta till')} />
+        <B icon="trash" label="Ta bort" fn={() => actions.deleteSel(msgs)} />
+      </div>
+    );
+  }
+  const t = viewTitle();
+  const accs = getAccounts();
+  const title = typeof t === 'string' ? t : t.title;
+  const busy = app.checking || accs.some((a) => (mail.status.get(a.id) || {}).state === 'sync');
+  const sub = typeof t === 'string' ? (accs.length > 1 ? `${accs.length} konton` : accs[0] ? accs[0].name || accs[0].email : '') : t.sub;
+  return (
+    <div class="mbar">
+      <button class="iconbtn" aria-label="Mappar" onClick={openDrawer}><Icon name="menu" size={24} /></button>
+      <div class="mttl"><b>{app.query ? 'Sökresultat' : title}</b><small>{app.query ? `${app.rows.length} träffar` : busy ? 'Hämtar post…' : sub}</small></div>
+      <button class="iconbtn" aria-label="Mer" onClick={mobileMenu}><Icon name="more" size={24} /></button>
+    </div>
+  );
+}
+
+const openDrawer = () => { app.drawer = true; bump('ui'); };
+const closeDrawer = () => { app.drawer = false; bump('ui'); };
+
+function BottomNav() {
+  useApp('folders');
+  const v = app.view;
+  let n = 0;
+  for (const a of getAccounts()) { const f = a.unified !== false && mail.folderByRole(a, 'inbox'); if (f) n += f.unseen || 0; }
+  const T = ({ icon, label, on, badge, fn }) => <button class={on ? 'on' : ''} aria-current={on ? 'page' : null} onClick={fn}><span class="pill"><Icon name={icon} size={22} />{badge ? <i>{badge > 999 ? '999+' : badge}</i> : null}</span>{label}</button>;
+  const u = (role) => v.kind === 'unified' && v.role === role;
+  const go = (role) => { if (u(role)) { const l = document.querySelector('.vlist'); l && l.scrollTo({ top: 0, behavior: 'smooth' }); } else setView({ kind: 'unified', role }); };
+  return (
+    <nav class="bnav">
+      <T icon="inbox" label="Inkorg" on={u('inbox')} badge={n} fn={() => go('inbox')} />
+      <T icon="mail" label="Olästa" on={u('unread')} fn={() => go('unread')} />
+      <T icon="star" label="Stjärnor" on={u('flagged')} fn={() => go('flagged')} />
+      <T icon="folder" label="Mappar" on={v.kind !== 'unified'} fn={openDrawer} />
+    </nav>
+  );
+}
+
 function MobileLayout({ e }) {
+  useApp('read', 'ui');
   const scr = mobileScreenName();
   useEffect(() => {
     setImmersive(false);
     if (platform.setThemeColor) platform.setThemeColor(e.themeObj.vars, !!e.themeObj.dark, scr);
   }, [scr, e.themeObj.id]);
-  const t = viewTitle();
-  const style = e.themeObj.mobile || 'oneui';
-  const [q, setQ] = useState(app.query);
-  const [searching, setSearching] = useState(!!app.query);
-  const run = useMemo(() => debounce((val) => { app.query = val.trim(); app.serverHits = null; refreshList(); }, 250), []);
-  if (app.mobileScreen === 'compose' && app.composers.length) {
-    const c = app.composers[app.composers.length - 1];
-    return <div class="main"><Composer key={c.id} draft={c} /></div>;
-  }
-  if (app.mobileScreen === 'message' && app.openKey) {
-    app._fromMessage = true;
-    return <div class="main"><MessageView enter messageKey={app.openKey} swipe={getSettings().swipeReader !== false} onClose={() => { app.mobileScreen = 'list'; app.openKey = null; bump(); }} /></div>;
-  }
-  const title = typeof t === 'string' ? t : t.title;
-  const sub = typeof t === 'string' ? (getAccounts().length > 1 ? 'Alla konton' : (getAccounts()[0] ? getAccounts()[0].name || getAccounts()[0].email : '')) : t.sub;
-  const openDrawer = () => { app.drawer = true; bump(); };
-  const clearSearch = () => { setQ(''); setSearching(false); app.query = ''; app.serverHits = null; refreshList(); };
-  // Textfältet med en x-knapp i samma pill som tömmer sökningen med ett tryck
-  const searchInput = (ph, autoFocus) => (
-    <>
-      <input type="search" placeholder={ph} value={q} autoFocus={autoFocus}
-        onInput={(ev) => { setQ(ev.target.value); run(ev.target.value); }}
-        onKeyDown={(ev) => { if (ev.key === 'Enter') ev.target.blur(); }} />
-      {q ? <button class="clr-m" aria-label="Rensa sökningen" onMouseDown={(ev) => ev.preventDefault()} onClick={() => { setQ(''); app.query = ''; app.serverHits = null; refreshList(); }}><Icon name="close" size={16} /></button> : null}
-    </>
-  );
-  let header;
-  if (style === 'material') {
-    header = (
-      <div class="mhead material">
-        <div class="mpill">
-          <button class="iconbtn" onClick={openDrawer}><Icon name="menu" size={22} /></button>
-          {searchInput('Sök i e-post')}
-          {q ? null : <button class="iconbtn" onClick={mobileMenu}><Icon name="more" size={22} /></button>}
-        </div>
-        <div class="msub">{title}{sub ? ' · ' + sub : ''}</div>
-      </div>
-    );
-  } else if (style === 'ios') {
-    header = (
-      <div class="mhead ios">
-        <div class="mrowtop">
-          <button class="txtbtn" onClick={openDrawer}><Icon name="back" size={20} />Brevlådor</button>
-          <span class="grow" />
-          <button class="txtbtn" onClick={mobileMenu}>Redigera</button>
-        </div>
-        <div class="mbig">{title}</div>
-        <div class="mpill"><Icon name="search" size={17} />{searchInput('Sök')}</div>
-      </div>
-    );
-  } else if (style === 'oneui' || style === 'glass') {
-    header = (
-      <div class={'mhead ' + style}>
-        {searching ? (
-          <div class="mrowtop">
-            <button class="iconbtn" onClick={clearSearch}><Icon name="back" size={24} /></button>
-            <div class="mpill grow">{searchInput('Sök i e-post', true)}</div>
-          </div>
-        ) : (
-          <div class="mrowtop">
-            <button class="iconbtn" onClick={openDrawer}><Icon name="menu" size={26} /></button>
-            <div class="grow mtitles"><div class="mbig">{title}</div>{sub ? <div class="msub">{sub}</div> : null}</div>
-            <button class="iconbtn" onClick={() => setSearching(true)}><Icon name="search" size={25} /></button>
-            <button class="iconbtn" onClick={mobileMenu}><Icon name="more" size={25} /></button>
-          </div>
-        )}
-      </div>
-    );
-  } else {
-    header = (
-      <>
-        <div class="mtop">
-          <button class="iconbtn" onClick={openDrawer}><Icon name="menu" size={22} /></button>
-          <div class="t">{title}</div>
-          <button class="iconbtn" onClick={() => actions.checkMail()}><Icon name="refresh" size={20} /></button>
-          <button class="iconbtn" onClick={mobileMenu}><Icon name="more" size={22} /></button>
-        </div>
-        <div class="msearch">{searchInput('Sök i brev')}</div>
-      </>
-    );
-  }
-  const syncing = getAccounts().some((a) => (mail.status.get(a.id) || {}).state === 'sync');
-  if (app.multi) {
-    const msgs = selectedMessages();
-    header = (
-      <div class={'mhead multi ' + style}>
-        <div class="mrowtop">
-          <button class="iconbtn" onClick={() => { app.multi = false; app.selected = new Set(); bump(); }}><Icon name="close" size={24} /></button>
-          <div class="grow mbig small">{app.selected.size} markerade</div>
-          <button class="iconbtn" title="Markera alla" onClick={() => { app.selected = new Set(app.rows.map((m) => m.key)); bump(); }}><Icon name="check" size={22} /></button>
-          <button class="iconbtn" title="Läst/oläst" onClick={() => actions.setRead(msgs, !msgs.every((m) => m.flags.includes('\\Seen')))}><Icon name="read" size={22} /></button>
-          <button class="iconbtn" title="Stjärna" onClick={() => actions.toggleFlag(msgs)}><Icon name="star" size={22} /></button>
-          <button class="iconbtn" title="Flytta" onClick={(ev) => openMenu(ev, moveMenuItems(msgs))}><Icon name="move" size={22} /></button>
-          <button class="iconbtn" title="Ta bort" onClick={() => actions.deleteSel(msgs)}><Icon name="trash" size={22} /></button>
-        </div>
-      </div>
-    );
-  }
+  const c = app.composers[app.composers.length - 1];
   return (
-    <>
-      {header}
-      <div class={'main mlistwrap' + (app._fromMessage ? ' enter' : '')} ref={() => { app._fromMessage = false; }}><MessageList style={{ flex: 1, border: 0 }} showHead={!!app.query} listStyle="mobile" /></div>
-      {style === 'ios' ? (
-        <div class="mbottombar">
-          <button class="iconbtn" onClick={() => actions.checkMail()}><Icon name="refresh" size={20} /></button>
-          <span class="grow">{syncing ? 'Söker efter post…' : 'Uppdaterad ' + new Date().toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })}</span>
-          <button class="iconbtn" onClick={() => openComposer(newDraft())}><Icon name="compose" size={22} /></button>
-        </div>
-      ) : style === 'material' ? (
-        <button class="fab ext" onClick={() => openComposer(newDraft())}><Icon name="compose" size={22} /><span>Skriv</span></button>
-      ) : (
-        <button class="fab" onClick={() => openComposer(newDraft())}><Icon name="compose" size={26} /></button>
-      )}
-      {app.drawer ? (
-        <>
-          <div class={'drawer-bg' + (app.drawerClosing ? ' closing' : '')} onClick={closeDrawer} />
-          <div class={'drawer sidebar' + (app.drawerClosing ? ' closing' : '')}>
-            <div class="mtop" style={{ background: 'transparent', color: 'inherit' }}><div class="t">Noixerus E-post</div><button class="iconbtn" onClick={() => openDialog({ type: 'settings' })}><Icon name="settings" /></button></div>
-            <div style={{ overflow: 'auto', flex: 1 }}><FolderTree /></div>
-            <div style={{ padding: '10px' }}><button class="btn" style={{ width: '100%' }} onClick={() => { app.drawer = false; openDialog({ type: 'account' }); }}><Icon name="plus" size={16} />Lägg till konto</button></div>
-          </div>
-        </>
-      ) : null}
-    </>
+    <div class="mstack">
+      <div class={'mscreen base' + (scr !== 'list' ? ' under' : '')} inert={scr !== 'list'}>
+        <MobileHead />
+        <MessageList style={{ flex: 1, border: 0 }} showHead={false} listStyle="mobile" top={<div class="mfind"><SearchBox /><FilterChips /></div>} />
+        <button class="fab" aria-label="Nytt brev" onClick={write}><Icon name="compose" size={24} /><span>Skriv</span></button>
+        <BottomNav />
+      </div>
+      <Slide show={scr === 'message' || (scr === 'compose' && !!app.openKey)} from="right">{app.openKey ? <MessageView messageKey={app.openKey} swipe={getSettings().swipeReader !== false} onClose={closeMessage} /> : null}</Slide>
+      <Slide show={scr === 'compose'} from="up">{c ? <Composer key={c.id} draft={c} /> : null}</Slide>
+      <div class={'drawer-bg' + (app.drawer ? ' open' : '')} onClick={closeDrawer} />
+      <div class={'drawer sidebar' + (app.drawer ? ' open' : '')} inert={!app.drawer}>
+        <div class="drawer-head"><img src="icon.png" alt="" /><b>Noixerus E-post</b><button class="iconbtn" aria-label="Inställningar" onClick={() => { app.drawer = false; openDialog({ type: 'settings' }); }}><Icon name="settings" size={22} /></button></div>
+        <div class="side-scroll"><FolderTree /></div>
+        <div class="side-foot"><SyncStatus /><button class="btn small" onClick={() => { app.drawer = false; openDialog({ type: 'account' }); }}><Icon name="plus" size={16} />Konto</button></div>
+      </div>
+    </div>
   );
 }
 
 function Dialogs() {
+  useApp('ui');
   const d = app.dialog;
   if (!d) return null;
   switch (d.type) {
@@ -562,13 +581,13 @@ function useShortcuts() {
       const k = ev.key.toLowerCase();
       if (mod && k === 'n') { ev.preventDefault(); openComposer(newDraft()); return; }
       if (mod && k === ',') { ev.preventDefault(); openDialog({ type: 'settings' }); return; }
-      if ((mod && (k === 'f' || k === 'e')) || (!inField && k === '/')) { ev.preventDefault(); const el = document.querySelector('.search input, .msearch input'); el && el.focus(); return; }
+      if ((mod && (k === 'f' || k === 'e')) || (!inField && k === '/')) { ev.preventDefault(); focusSearch(); return; }
       if (ev.key === 'F5') { ev.preventDefault(); actions.checkMail(); return; }
       if (mod && ev.shiftKey && k === 'b') { ev.preventDefault(); cycleSidebar(); return; }
       if (mod && (k === '+' || k === '=')) { ev.preventDefault(); setSetting({ zoom: Math.min(200, getSettings().zoom + 10) }); return; }
       if (mod && k === '-') { ev.preventDefault(); setSetting({ zoom: Math.max(60, getSettings().zoom - 10) }); return; }
       if (mod && k === '0') { ev.preventDefault(); setSetting({ zoom: 100 }); return; }
-      if (inField || app.dialog) return;
+      if (inField || app.dialog || app.menu) return;
       if (mod && k === 'r' && one) { ev.preventDefault(); replyDraft(one, ev.shiftKey ? 'all' : 'reply').then(openComposer); return; }
       if (mod && k === 'l' && one) { ev.preventDefault(); replyDraft(one, 'forward').then(openComposer); return; }
       if (mod && k === 'p' && one) { ev.preventDefault(); printMessage(one); return; }
@@ -582,20 +601,27 @@ function useShortcuts() {
       if (k === 'j') { actions.junk(msgs); return; }
       if (k === 'r' && one) { replyDraft(one, 'reply').then(openComposer); return; }
       if (k === 'u' && msgs.length) { actions.setRead(msgs, !msgs.every((m) => m.flags.includes('\\Seen'))); return; }
-      if (ev.key === 'Escape') { if (app.query) { app.query = ''; refreshList(); } }
+      if (ev.key === 'Escape') { if (app.selected.size > 1) clearSelection(); else if (app.query) search(''); }
     };
     document.addEventListener('keydown', h);
     return () => document.removeEventListener('keydown', h);
   }, []);
 }
 
+function rootClass(e, s, extra) {
+  const t = e.themeObj;
+  return ['app', 'app-frame', 'chrome-' + t.chrome, 'layout-' + e.layout, 'tb-' + e.toolbar, 'density-' + s.density, t.dark ? 'is-dark' : 'is-light', 'motion-' + (s.motion === 'off' ? 'off' : 'full'), s.modernize !== false ? 'modern-touch' : '', t.neon || t.vars.neon ? 'neon' : '', ...extra].filter(Boolean).join(' ');
+}
+const noMenu = (ev) => { if (!ev.target.closest('input, textarea, [contenteditable], .msg-body')) ev.preventDefault(); };
+const isSmall = () => platform.isMobile || window.innerWidth < 720;
+
 export function App() {
-  useApp();
+  useApp('ui');
   useShortcuts();
   const s = getSettings();
-  const [mobile, setMobile] = useState(platform.isMobile || window.innerWidth < 720);
+  const [mobile, setMobile] = useState(isSmall);
   useEffect(() => {
-    const r = () => { const m = platform.isMobile || window.innerWidth < 720; setMobile(m); app.mobile = m; bump(); };
+    const r = () => { const m = isSmall(); if (m !== app.mobile) { app.mobile = m; if (m) app.mobileScreen = app.openKey ? 'message' : 'list'; setMobile(m); bump(); } };
     window.addEventListener('resize', r);
     return () => window.removeEventListener('resize', r);
   }, []);
@@ -603,12 +629,10 @@ export function App() {
   const e = effective(s, mobile);
   app.eff = e;
   applyTheme(s, e);
-  useEffect(() => { document.title = 'Noixerus E-post ' + VERSION; }, []);
-
+  app.applyThemeNow = () => { const s2 = getSettings(); applyTheme(s2, effective(s2, app.mobile)); };
   const t = viewTitle();
   const title = `Noixerus E-post ${VERSION} – ${typeof t === 'string' ? t : t.title + ' (' + t.sub + ')'}`;
-  app.applyThemeNow = () => { const s2 = getSettings(); applyTheme(s2, effective(s2, app.mobile)); };
-  const cls = ['app', 'app-frame', 'chrome-' + e.themeObj.chrome, 'layout-' + e.layout, 'tb-' + e.toolbar, 'density-' + s.density, e.themeObj.dark ? 'is-dark' : 'is-light', mobile ? 'mobile mstyle-' + (e.themeObj.mobile || 'oneui') + ' scr-' + mobileScreenName() : 'desktop', 'motion-' + (s.motion === 'off' ? 'off' : 'full'), s.modernize !== false ? 'modern-touch' : '', e.themeObj.neon ? 'neon' : ''].join(' ');
+  const modern = e.shell === 'modern';
   let body;
   switch (e.layout) {
     case 'mobile': body = <MobileLayout e={e} />; break;
@@ -620,10 +644,10 @@ export function App() {
     default: body = <ThreeLayout />;
   }
   return (
-    <div class={cls} onContextMenu={(ev) => { if (!ev.target.closest('input, textarea, [contenteditable], .msg-body')) ev.preventDefault(); }}>
-      <TitleBar e={e} title={title} />
+    <div class={rootClass(e, s, mobile ? ['mobile', 'mstyle-' + (e.themeObj.mobile || 'oneui')] : ['desktop', modern ? 'shell-modern' : 'shell-classic'])} onContextMenu={noMenu}>
+      {modern ? <TopBar e={e} /> : <TitleBar e={e} title={title} />}
       {e.showMenubar ? <MenuBar /> : null}
-      {!mobile && e.layout !== 'web' ? <Toolbar e={e} /> : null}
+      {!mobile && !modern && e.layout !== 'web' ? <Toolbar e={e} /> : null}
       {body}
       {e.showStatusbar && !mobile ? <StatusBar /> : null}
       <Dialogs />
@@ -634,33 +658,27 @@ export function App() {
 }
 
 // ---------- Fristående fönster (eget brev- eller skrivfönster på datorn) ----------
-export function StandaloneCompose({ draft }) {
-  useApp();
+function Standalone({ title, children }) {
+  useApp('ui', 'read');
   const s = getSettings();
   const e = effective(s, false);
+  app.eff = e;
   applyTheme(s, e);
-  const cls = ['app', 'app-frame', 'chrome-' + e.themeObj.chrome, 'tb-' + e.toolbar, e.themeObj.dark ? 'is-dark' : 'is-light', 'desktop'].join(' ');
   return (
-    <div class={cls}>
-      <TitleBar e={e} title={'Nytt brev – Noixerus E-post'} />
-      <Composer draft={draft} onDone={() => platform.window.close()} standalone />
+    <div class={rootClass(e, s, ['desktop', 'standalone', e.shell === 'modern' ? 'shell-modern' : 'shell-classic'])} onContextMenu={noMenu}>
+      <TitleBar e={e} title={title} />
+      {children}
       <Dialogs /><GlobalMenu /><Toasts />
     </div>
   );
 }
 
+export function StandaloneCompose({ draft }) {
+  return <Standalone title={draft.subject || 'Nytt brev'}><Composer draft={draft} onDone={() => platform.window.close()} standalone /></Standalone>;
+}
+
 export function StandaloneMessage({ messageKey }) {
-  useApp();
-  const s = getSettings();
-  const e = effective(s, false);
-  applyTheme(s, e);
-  const cls = ['app', 'app-frame', 'chrome-' + e.themeObj.chrome, e.themeObj.dark ? 'is-dark' : 'is-light', 'desktop'].join(' ');
+  useApp('read');
   const c = app.composers[app.composers.length - 1];
-  return (
-    <div class={cls}>
-      <TitleBar e={e} title={'Brev – Noixerus E-post'} />
-      <div class="main">{c ? <Composer key={c.id} draft={c} /> : <MessageView messageKey={messageKey} onClose={() => platform.window.close()} standalone />}</div>
-      <Dialogs /><GlobalMenu /><Toasts />
-    </div>
-  );
+  return <Standalone title="Brev"><div class="main">{c ? <Composer key={c.id} draft={c} /> : <MessageView messageKey={messageKey} onClose={() => platform.window.close()} />}</div></Standalone>;
 }
